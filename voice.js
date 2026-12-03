@@ -7,7 +7,7 @@
   let rec = null;
   let listening = false;
   let voices = [];
-  let previousInteractionId = null;
+  let previousInteractionId = localStorage.getItem("jarvis_previous_interaction_id");
   let busy = false;
 
   function status(text, state = "") {
@@ -149,6 +149,7 @@
 
       if (data.interactionId) {
         previousInteractionId = data.interactionId;
+        localStorage.setItem("jarvis_previous_interaction_id", data.interactionId);
       }
 
       show("JARVIS", data.reply);
