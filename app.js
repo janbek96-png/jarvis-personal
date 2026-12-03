@@ -28,3 +28,44 @@ $("briefBtn").onclick=()=>{let open=tasks.filter(t=>!t.done);$("briefText").text
     })
     .catch(() => {});
 }renderTasks();renderGoals();renderEvents();
+
+window.JARVIS_APP = {
+  getTasks() {
+    return tasks.map(task => ({
+      text: task.text,
+      done: task.done
+    }));
+  },
+
+  addTask(text) {
+    text = String(text || "").trim();
+    if (!text || text.length > 120) {
+      return { ok: false, message: "Название задачи пустое или слишком длинное." };
+    }
+
+    tasks.push({ text, done: false });
+    write("jarvis_tasks", tasks);
+    renderTasks();
+
+    return { ok: true, message: "Задача добавлена: " + text };
+  },
+
+  completeTask(searchText) {
+    const query = String(searchText || "").trim().toLowerCase();
+    if (!query) return { ok: false, message: "Укажи название задачи." };
+
+    const task = tasks.find(item =>
+      !item.done && item.text.toLowerCase().includes(query)
+    );
+
+    if (!task) {
+      return { ok: false, message: "Не нашла такую невыполненную задачу." };
+    }
+
+    task.done = true;
+    write("jarvis_tasks", tasks);
+    renderTasks();
+
+    return { ok: true, message: "Задача выполнена: " + task.text };
+  }
+};
