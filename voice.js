@@ -81,7 +81,38 @@
     speechSynthesis.speak(utterance);
   }
 
+  function handleTaskCommand(message) {
+  const text = message.trim();
+
+  const addMatch = text.match(/^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i);
+  if (addMatch) {
+    const result = window.JARVIS_APP?.addTask(addMatch[1]);
+    return result?.message || "Не удалось добавить задачу.";
+  }
+
+  if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(text)) {
+    const tasks = window.JARVIS_APP?.getTasks() || [];
+    if (!tasks.length) return "Пока задач нет.";
+    return "Твои задачи:\n" + tasks.map((task, i) =>
+      `${i + 1}. ${task.done ? "✓" : "○"} ${task.text}`
+    ).join("\n");
+  }
+
+  const doneMatch = text.match(/^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i);
+  if (doneMatch) {
+    const result = window.JARVIS_APP?.completeTask(doneMatch[1]);
+    return result?.message || "Не удалось найти такую задачу.";
+  }
+
+  return null;
+}
   async function askJarvis(message) {
+    const taskReply = handleTaskCommand(message);
+  if (taskReply) {
+    show("JARVIS", taskReply);
+    say(taskReply);
+    return;
+  }
     if (busy) return;
 
     busy = true;
