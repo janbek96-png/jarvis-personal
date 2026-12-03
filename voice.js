@@ -1,1 +1,268 @@
-(()=>{const $=id=>document.getElementById(id),SR=window.SpeechRecognition||window.webkitSpeechRecognition;let mode="push",rec=null,listening=false,voices=[];function status(t,s=""){$("voiceStatus").textContent=t;$("voiceOrb").classList.toggle("listening",s==="listen");$("voiceOrb").classList.toggle("speaking",s==="speak");$("micButton").classList.toggle("listening",s==="listen");$("micButton").textContent=s==="listen"?"■ Остановить":"🎙 Начать говорить"}function show(w,t){$("voiceTranscript").textContent=w+": "+t}function loadVoices(){voices=speechSynthesis.getVoices();let sel=$("voiceSelect"),old=sel.value;sel.innerHTML='<option value="auto">Женский голос (автовыбор)</option>';voices.forEach((v,i)=>{if(v.lang&&v.lang.toLowerCase().startsWith("ru")){let o=document.createElement("option");o.value=i;o.textContent=v.name+" — "+v.lang;sel.append(o)}});if([...sel.options].some(o=>o.value===old))sel.value=old}function say(t){if(!$("speakToggle").checked||!("speechSynthesis"in window)){status("Ответ готов");return}speechSynthesis.cancel();let u=new SpeechSynthesisUtterance(t);u.lang="ru-RU";let ru=voices.filter(v=>v.lang&&v.lang.toLowerCase().startsWith("ru")),v=$("voiceSelect").value;u.voice=v==="auto"?(ru.find(x=>/female|woman|anna|alena|milena|katya|irina/i.test(x.name))||ru[0]):voices[Number(v)];u.rate=.96;u.pitch=1.05;u.onstart=()=>status("JARVIS отвечает…","speak");u.onend=()=>status(mode==="dialog"?"Твой ход":"Готов к команде");speechSynthesis.speak(u)}function reply(t){let x=t.toLowerCase(),a;if(/добавь|создай|запиши|поставь/.test(x)){let clean=t.replace(/^(пожалуйста\\s*)?(добавь|создай|запиши|поставь)\\s+(мне\\s+)?(задачу\\s*)?/i,"").trim();if(clean){let ts=JSON.parse(localStorage.getItem("jarvis_tasks")||"[]");ts.push({text:clean,done:false});localStorage.setItem("jarvis_tasks",JSON.stringify(ts));if(typeof renderTasks==="function")renderTasks();a="Добавила задачу: "+clean+"."}else a="Какую задачу добавить?"}else if(/планы|задачи|что мне сегодня/.test(x)){let ts=JSON.parse(localStorage.getItem("jarvis_tasks")||"[]").filter(t=>!t.done);a=ts.length?"У тебя "+ts.length+" невыполненных задач: "+ts.slice(0,5).map(t=>t.text).join("; ")+".":"Невыполненных задач нет. Можно немного выдохнуть."}else if(/привет|здравствуй|доброе утро/.test(x))a="Привет, напарник. Рада тебя слышать. Чем займёмся?";else if(/спасибо|благодарю/.test(x))a="Всегда пожалуйста. Я рядом, напарник.";else a="Я услышала: "+t+". Пока я умею выполнять базовые команды. Для свободного диалога следующим шагом подключим настоящий ИИ.";show("JARVIS",a);say(a)}function start(){if(!SR){status("Голосовой ввод недоступен");show("JARVIS","Распознавание речи недоступно в этом браузере. Пока напиши сообщение ниже; проверим поддержку на iPhone.");return}try{rec=new SR();rec.lang="ru-RU";rec.interimResults=false;rec.continuous=false;rec.onstart=()=>{listening=true;status("Слушаю тебя…","listen")};rec.onresult=e=>{let t=e.results[0][0].transcript;show("Ты",t);reply(t)};rec.onerror=e=>{status("Микрофон не активен");show("JARVIS",e.error==="not-allowed"?"Нет доступа к микрофону. Разреши его для сайта.":"Не удалось распознать речь. Попробуй ещё раз.")};rec.onend=()=>{listening=false;if($("voiceStatus").textContent==="Слушаю тебя…")status("Готов к разговору")};rec.start()}catch(e){status("Не удалось включить микрофон");show("JARVIS","Попробуй нажать кнопку ещё раз.")}}$("micButton").onclick=()=>{if(listening&&rec)rec.stop();else start()};document.querySelectorAll(".voice-mode").forEach(b=>b.onclick=()=>{mode=b.dataset.mode;document.querySelectorAll(".voice-mode").forEach(x=>x.classList.toggle("active",x===b));$("voiceHint").textContent=mode==="dialog"?"Режим диалога: говорим по очереди. Нажимай микрофон для каждого нового сообщения.":"Режим команд: нажми микрофон, произнеси команду и дождись ответа."});$("sendTextButton").onclick=()=>{let t=$("voiceTextInput").value.trim();if(t){show("Ты",t);$("voiceTextInput").value="";reply(t)}};$("voiceTextInput").onkeydown=e=>{if(e.key==="Enter")$("sendTextButton").click()};if("speechSynthesis"in window){loadVoices();speechSynthesis.onvoiceschanged=loadVoices}if(!SR)$("voiceHint").textContent="Голосовой ввод зависит от поддержки браузера. Можно начать с текстового поля."})();
+(() => {
+  const $ = id => document.getElementById(id);
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const API_URL = "https://misty-sun-2212.janbek96.workers.dev/";
+
+  let mode = "push";
+  let rec = null;
+  let listening = false;
+  let voices = [];
+  let previousInteractionId = null;
+  let busy = false;
+
+  function status(text, state = "") {
+    $("voiceStatus").textContent = text;
+    $("voiceOrb").classList.toggle("listening", state === "listen");
+    $("voiceOrb").classList.toggle("speaking", state === "speak");
+    $("micButton").classList.toggle("listening", state === "listen");
+    $("micButton").textContent = state === "listen"
+      ? "■ Остановить"
+      : "🎙 Начать говорить";
+  }
+
+  function show(who, text) {
+    $("voiceTranscript").textContent = who + ": " + text;
+  }
+
+  function loadVoices() {
+    voices = speechSynthesis.getVoices();
+    const select = $("voiceSelect");
+    const old = select.value;
+
+    select.innerHTML =
+      '<option value="auto">Женский голос (автовыбор)</option>';
+
+    voices.forEach((voice, index) => {
+      if (voice.lang && voice.lang.toLowerCase().startsWith("ru")) {
+        const option = document.createElement("option");
+        option.value = String(index);
+        option.textContent = voice.name + " — " + voice.lang;
+        select.append(option);
+      }
+    });
+
+    if ([...select.options].some(option => option.value === old)) {
+      select.value = old;
+    }
+  }
+
+  function say(text) {
+    if (!$("speakToggle").checked || !("speechSynthesis" in window)) {
+      status("Ответ готов");
+      return;
+    }
+
+    speechSynthesis.cancel();
+
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "ru-RU";
+
+    const russian = voices.filter(v =>
+      v.lang && v.lang.toLowerCase().startsWith("ru")
+    );
+
+    const selected = $("voiceSelect").value;
+
+    utterance.voice = selected === "auto"
+      ? (
+          russian.find(v =>
+            /female|woman|anna|alena|milena|katya|irina/i.test(v.name)
+          ) || russian[0] || null
+        )
+      : (voices[Number(selected)] || null);
+
+    utterance.rate = 0.96;
+    utterance.pitch = 1.05;
+
+    utterance.onstart = () => status("JARVIS отвечает…", "speak");
+    utterance.onend = () =>
+      status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+
+    speechSynthesis.speak(utterance);
+  }
+
+  async function askJarvis(message) {
+    if (busy) return;
+
+    busy = true;
+    status("JARVIS думает…");
+
+    try {
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          message,
+          ...(previousInteractionId
+            ? { previousInteractionId }
+            : {})
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.details ||
+          data.message ||
+          data.error ||
+          ("Ошибка сервера: " + response.status)
+        );
+      }
+
+      if (!data.reply || typeof data.reply !== "string") {
+        throw new Error("Сервер вернул пустой ответ. Проверь Worker.");
+      }
+
+      if (data.interactionId) {
+        previousInteractionId = data.interactionId;
+      }
+
+      show("JARVIS", data.reply);
+      say(data.reply);
+
+    } catch (error) {
+      console.error("JARVIS API error:", error);
+
+      show(
+        "JARVIS",
+        "Не удалось связаться с ИИ. " +
+        (error.message || "Проверь интернет и Worker.")
+      );
+
+      status("Ошибка соединения");
+
+    } finally {
+      busy = false;
+    }
+  }
+
+  function startListening() {
+    if (!SR) {
+      status("Голосовой ввод недоступен");
+      show(
+        "JARVIS",
+        "В этом браузере нет поддержки распознавания речи. Пока напиши сообщение ниже."
+      );
+      return;
+    }
+
+    try {
+      rec = new SR();
+      rec.lang = "ru-RU";
+      rec.interimResults = true;
+      rec.continuous = false;
+
+      rec.onstart = () => {
+        listening = true;
+        status("Слушаю тебя…", "listen");
+      };
+
+      rec.onresult = event => {
+        let transcript = "";
+
+        for (let i = event.resultIndex; i < event.results.length; i++) {
+          transcript += event.results[i][0].transcript;
+        }
+
+        if (transcript.trim()) {
+          show("Ты", transcript.trim());
+        }
+
+        const finalResult = [...event.results].some(
+          result => result.isFinal
+        );
+
+        if (finalResult && transcript.trim()) {
+          askJarvis(transcript.trim());
+        }
+      };
+
+      rec.onerror = event => {
+        listening = false;
+        status("Проблема с микрофоном");
+
+        const errors = {
+          "not-allowed": "Нет доступа к микрофону. Разреши его для сайта.",
+          "no-speech": "Я не услышала речь. Попробуй ещё раз.",
+          "network": "Ошибка сети при распознавании речи.",
+          "audio-capture": "Не удалось получить звук с микрофона.",
+          "service-not-allowed": "Сервис распознавания речи недоступен."
+        };
+
+        show(
+          "JARVIS",
+          errors[event.error] ||
+          ("Не удалось распознать речь: " + event.error)
+        );
+      };
+
+      rec.onend = () => {
+        listening = false;
+
+        if ($("voiceStatus").textContent === "Слушаю тебя…") {
+          status("Готов к разговору");
+        }
+      };
+
+      rec.start();
+
+    } catch (error) {
+      listening = false;
+      status("Не удалось включить микрофон");
+      show("JARVIS", "Попробуй нажать кнопку ещё раз.");
+    }
+  }
+
+  $("micButton").onclick = () => {
+    if (listening && rec) {
+      rec.stop();
+    } else {
+      startListening();
+    }
+  };
+
+  document.querySelectorAll(".voice-mode").forEach(button => {
+    button.onclick = () => {
+      mode = button.dataset.mode;
+
+      document.querySelectorAll(".voice-mode").forEach(item => {
+        item.classList.toggle("active", item === button);
+      });
+
+      $("voiceHint").textContent = mode === "dialog"
+        ? "Режим диалога: говорим по очереди. Нажимай микрофон для каждого нового сообщения."
+        : "Режим команд: нажми микрофон, произнеси команду и дождись ответа.";
+    };
+  });
+
+  $("sendTextButton").onclick = () => {
+    const input = $("voiceTextInput");
+    const message = input.value.trim();
+
+    if (message && !busy) {
+      show("Ты", message);
+      input.value = "";
+      askJarvis(message);
+    }
+  };
+
+  $("voiceTextInput").onkeydown = event => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      $("sendTextButton").click();
+    }
+  };
+
+  if ("speechSynthesis" in window) {
+    loadVoices();
+    speechSynthesis.onvoiceschanged = loadVoices;
+  }
+
+  if (!SR) {
+    $("voiceHint").textContent =
+      "Голосовой ввод зависит от поддержки браузера. Можно начать с текстового поля.";
+  }
+})();
