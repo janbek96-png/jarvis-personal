@@ -119,6 +119,9 @@
     status("JARVIS думает…");
 
     try {
+      console.log("ID перед отправкой:", previousInteractionId);
+      console.log("ID из хранилища:", localStorage.getItem("jarvis_previous_interaction_id"));
+
       const response = await fetch(API_URL, {
         method: "POST",
         headers: {
