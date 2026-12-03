@@ -150,6 +150,7 @@
       if (data.interactionId) {
         previousInteractionId = data.interactionId;
         localStorage.setItem("jarvis_previous_interaction_id", data.interactionId);
+        console.log("JARVIS: interactionId сохранён", data.interactionId);
       }
 
       show("JARVIS", data.reply);
