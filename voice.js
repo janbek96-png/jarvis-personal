@@ -55,58 +55,75 @@
     }
   }
 
-  function say(text) {
-    if (!$("speakToggle").checked || !("speechSynthesis" in window)) {
-      status("Ответ готов");
-      return;
-    }
 
-    try {
-      loadVoices();
+function unlockVoice() {
+  if (!("speechSynthesis" in window)) return;
 
-      speechSynthesis.cancel();
-      speechSynthesis.resume();
+  try {
+    speechSynthesis.cancel();
+    speechSynthesis.resume();
 
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = "ru-RU";
+    const unlock = new SpeechSynthesisUtterance(" ");
+    unlock.lang = "ru-RU";
+    unlock.volume = 0;
+    unlock.rate = 1;
 
-      const russian = voices.filter(v =>
-        v.lang && v.lang.toLowerCase().startsWith("ru")
-      );
-
-      const selected = $("voiceSelect").value;
-
-      utterance.voice = selected === "auto"
-        ? (
-            russian.find(v =>
-              /female|woman|anna|alena|milena|katya|irina/i.test(v.name)
-            ) || russian[0] || null
-          )
-        : (voices[Number(selected)] || null);
-
-      utterance.rate = 0.96;
-      utterance.pitch = 1.05;
-
-      utterance.onstart = () => {
-        status("JARVIS отвечает…", "speak");
-      };
-
-      utterance.onend = () => {
-        status(mode === "dialog" ? "Твой ход" : "Готов к команде");
-      };
-
-      utterance.onerror = event => {
-        console.error("Ошибка озвучивания:", event.error);
-        status("Не удалось озвучить ответ");
-      };
-
-      speechSynthesis.speak(utterance);
-
-    } catch (error) {
-      console.error("Ошибка голосового движка:", error);
-      status("Ошибка озвучивания");
-    }
+    speechSynthesis.speak(unlock);
+  } catch (error) {
+    console.error("Не удалось активировать голос:", error);
   }
+}
+
+function say(text) {
+  if (!$("speakToggle").checked || !("speechSynthesis" in window)) {
+    status("Ответ готов");
+    return;
+  }
+
+  try {
+    loadVoices();
+
+    speechSynthesis.cancel();
+    speechSynthesis.resume();
+
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.lang = "ru-RU";
+
+    const russian = voices.filter(v =>
+      v.lang && v.lang.toLowerCase().startsWith("ru")
+    );
+
+    const selected = $("voiceSelect").value;
+
+    utterance.voice = selected === "auto"
+      ? (
+          russian.find(v =>
+            /female|woman|anna|alena|milena|katya|irina/i.test(v.name)
+          ) || russian[0] || null
+        )
+      : (voices[Number(selected)] || null);
+
+    utterance.rate = 0.96;
+    utterance.pitch = 1.05;
+
+    utterance.onstart = () => status("JARVIS отвечает…", "speak");
+
+    utterance.onend = () => {
+      status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+    };
+
+    utterance.onerror = event => {
+      console.error("Ошибка озвучивания:", event.error);
+      status("Не удалось озвучить ответ");
+    };
+
+    speechSynthesis.speak(utterance);
+
+  } catch (error) {
+    console.error("Ошибка голосового движка:", error);
+    status("Ошибка озвучивания");
+  }
+}
 
   function handleTaskCommand(message) {
     const text = message.trim();
@@ -346,8 +363,9 @@
     if (listening && rec) {
       rec.stop();
     } else {
-      startListening();
-    }
+  unlockVoice();
+  startListening();
+}
   };
 
   document.querySelectorAll(".voice-mode").forEach(button => {
