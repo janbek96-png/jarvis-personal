@@ -7,8 +7,10 @@
   let mode = "push";
   let rec = null;
   let listening = false;
+  let dialogActive = false;
   let voices = [];
   let busy = false;
+  let dialogResumeTimer = null;
 
   let previousInteractionId = localStorage.getItem(
     "jarvis_previous_interaction_id"
@@ -73,10 +75,32 @@ function unlockVoice() {
     console.error("Не удалось активировать голос:", error);
   }
 }
+  function continueDialog() {
+  if (mode !== "dialog" || !dialogActive) return;
+
+  if (dialogResumeTimer) {
+  clearTimeout(dialogResumeTimer);
+}
+
+status("Готов слушать…");
+
+dialogResumeTimer = setTimeout(() => {
+    if (
+      mode === "dialog" &&
+      dialogActive &&
+      !listening &&
+      !busy &&
+      !rec
+    ) {
+      startListening();
+    }
+  }, 1000);
+}
 
 function say(text) {
   if (!$("speakToggle").checked || !("speechSynthesis" in window)) {
     status("Ответ готов");
+    continueDialog();
     return;
   }
 
@@ -106,15 +130,21 @@ function say(text) {
     utterance.rate = 0.96;
     utterance.pitch = 1.05;
 
-    utterance.onstart = () => status("JARVIS отвечает…", "speak");
+    utterance.onstart = () => {
+      status("JARVIS отвечает…", "speak");
+    };
 
     utterance.onend = () => {
-      status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+      continueDialog();
+      if (mode !== "dialog" || !dialogActive) {
+        status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+      }
     };
 
     utterance.onerror = event => {
       console.error("Ошибка озвучивания:", event.error);
       status("Не удалось озвучить ответ");
+      continueDialog();
     };
 
     speechSynthesis.speak(utterance);
@@ -122,6 +152,7 @@ function say(text) {
   } catch (error) {
     console.error("Ошибка голосового движка:", error);
     status("Ошибка озвучивания");
+    continueDialog();
   }
 }
 
@@ -304,31 +335,35 @@ function say(text) {
         }
       };
 
-      recognition.onerror = event => {
-        listening = false;
+    recognition.onerror = event => {
+  listening = false;
 
-        if (rec === recognition) rec = null;
+  if (rec === recognition) rec = null;
 
-        if (event.error === "aborted") {
-          status("Готов к команде");
-          return;
-        }
+  if (event.error === "aborted") {
+    status(
+      mode === "dialog" && dialogActive
+        ? "Готов продолжить разговор"
+        : "Готов к команде"
+    );
+    return;
+  }
 
-        const errors = {
-          "not-allowed": "Нет доступа к микрофону. Разреши его для сайта.",
-          "no-speech": "Я не услышал речь. Попробуй ещё раз.",
-          "network": "Ошибка сети при распознавании речи.",
-          "audio-capture": "Не удалось получить звук с микрофона.",
-          "service-not-allowed": "Сервис распознавания речи недоступен.",
-          "language-not-supported": "Распознавание русского языка недоступно."
-        };
+  const errors = {
+    "not-allowed": "Нет доступа к микрофону. Разреши его для сайта.",
+    "no-speech": "Я не услышал речь. Попробуй ещё раз.",
+    "network": "Ошибка сети при распознавании речи.",
+    "audio-capture": "Не удалось получить звук с микрофона.",
+    "service-not-allowed": "Сервис распознавания речи недоступен.",
+    "language-not-supported": "Распознавание русского языка недоступно."
+  };
 
-        const message = errors[event.error] ||
-          ("Не удалось распознать речь: " + event.error);
+  const message = errors[event.error] ||
+    ("Не удалось распознать речь: " + event.error);
 
-        show("JARVIS", message);
-        status("Ошибка распознавания");
-      };
+  show("JARVIS", message);
+  status("Ошибка распознавания");
+};
 
       recognition.onend = () => {
         listening = false;
@@ -359,28 +394,35 @@ function say(text) {
     }
   }
 
-  $("micButton").onclick = () => {
+ $("micButton").onclick = () => {
+  if (listening && rec) {
+    dialogActive = false;
+    rec.stop();
+    status("Диалог остановлен");
+  } else {
+    dialogActive = mode === "dialog";
+    unlockVoice();
+    startListening();
+  }
+};
+document.querySelectorAll(".voice-mode").forEach(button => {
+  button.onclick = () => {
+    mode = button.dataset.mode;
+    dialogActive = false;
+
     if (listening && rec) {
       rec.stop();
-    } else {
-  unlockVoice();
-  startListening();
-}
+    }
+
+    document.querySelectorAll(".voice-mode").forEach(item => {
+      item.classList.toggle("active", item === button);
+    });
+
+    $("voiceHint").textContent = mode === "dialog"
+      ? "Режим диалога: говорим по очереди. Нажми микрофон для начала разговора."
+      : "Режим команд: нажми микрофон, произнеси команду и дождись ответа.";
   };
-
-  document.querySelectorAll(".voice-mode").forEach(button => {
-    button.onclick = () => {
-      mode = button.dataset.mode;
-
-      document.querySelectorAll(".voice-mode").forEach(item => {
-        item.classList.toggle("active", item === button);
-      });
-
-      $("voiceHint").textContent = mode === "dialog"
-        ? "Режим диалога: говорим по очереди. Нажимай микрофон для каждого нового сообщения."
-        : "Режим команд: нажми микрофон, произнеси команду и дождись ответа.";
-    };
-  });
+});
 
   $("sendTextButton").onclick = () => {
     const input = $("voiceTextInput");
