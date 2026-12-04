@@ -1,20 +1,19 @@
 
 const $ = id => document.getElementById(id);
 
-const read = (k, f = []) => {
-  try {
-    return JSON.parse(localStorage.getItem(k)) ?? f;
-  } catch {
-    return f;
-  }
-};
+const SUPABASE_URL = "https://tlhgppsopqdpbhavskfv.supabase.co";
+const SUPABASE_KEY = "sb_publishable_UhFtHmCq3sL6TF4AcMaOvA_pjFRMpWc";
 
-const write = (k, v) =>
-  localStorage.setItem(k, JSON.stringify(v));
+const supabaseClient = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
 
-let tasks = read("jarvis_tasks");
-let goals = read("jarvis_goals");
-let events = read("jarvis_events");
+let currentUser = null;
+let tasks = [];
+let goals = [];
+let events = [];
+let loadingVersion = 0;
 
 const now = new Date();
 $("todayLine").textContent = now.toLocaleDateString("ru-RU", {
@@ -23,108 +22,159 @@ $("todayLine").textContent = now.toLocaleDateString("ru-RU", {
   month: "long"
 });
 
-// ========================================
-// SUPABASE — авторизация
-// ========================================
-
-const SUPABASE_URL = "https://tlhgppsopqdpbhavskfv.supabase.co";
-const SUPABASE_KEY = "sb_publishable_UhFtHmCq3sL6TF4AcMaOvA_pjFRMpWc";
-
-let supabaseClient = null;
-
-const authStatus = $("authStatus");
-const loginForm = $("loginForm");
-const logoutButton = $("logoutButton");
-
 function showAuthStatus(message) {
-  if (authStatus) authStatus.textContent = message;
+  const el = $("authStatus");
+  if (el) el.textContent = message;
 }
 
 function updateAuthInterface(session) {
-  if (loginForm) loginForm.hidden = !!session;
-  if (logoutButton) logoutButton.hidden = !session;
+  if ($("loginForm")) $("loginForm").hidden = !!session;
+  if ($("logoutButton")) $("logoutButton").hidden = !session;
 
   if (session) {
-    showAuthStatus("JARVIS подключён к аккаунту: " +
-      (session.user.email || "пользователь"));
+    showAuthStatus(
+      "JARVIS подключён к аккаунту: " +
+      (session.user.email || "пользователь")
+    );
   } else {
-    showAuthStatus("Войди, чтобы подключить аккаунт JARVIS.");
+    showAuthStatus("Войди, чтобы подключить облачную память JARVIS.");
   }
 }
 
-if (window.supabase?.createClient) {
-  supabaseClient = window.supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_KEY
-  );
+function showCloudError(error) {
+  console.error("JARVIS Supabase:", error);
+  showAuthStatus("Ошибка облачной памяти: " + error.message);
+}
 
-  supabaseClient.auth.getSession().then(({ data, error }) => {
-    if (error) {
-      showAuthStatus("Не удалось проверить вход: " + error.message);
-      return;
-    }
-    updateAuthInterface(data.session);
+// ========================================
+// ЗАГРУЗКА ДАННЫХ ИЗ ОБЛАКА
+// ========================================
+
+async function loadCloudData() {
+  if (!currentUser) return;
+
+  const version = ++loadingVersion;
+  showAuthStatus("Загружаю облачную память JARVIS...");
+
+  const [taskResult, goalResult, eventResult] = await Promise.all([
+    supabaseClient.from("tasks")
+      .select("*")
+      .order("created_at", { ascending: true }),
+
+    supabaseClient.from("goals")
+      .select("*")
+      .order("created_at", { ascending: true }),
+
+    supabaseClient.from("events")
+      .select("*")
+      .order("date", { ascending: true })
+  ]);
+
+  if (version !== loadingVersion) return;
+
+  const error =
+    taskResult.error || goalResult.error || eventResult.error;
+
+  if (error) {
+    showCloudError(error);
+    return;
+  }
+
+  tasks = (taskResult.data || []).map(t => ({
+    id: t.id,
+    text: t.text,
+    done: t.done
+  }));
+
+  goals = (goalResult.data || []).map(g => ({
+    id: g.id,
+    text: g.text
+  }));
+
+  events = (eventResult.data || []).map(e => ({
+    id: e.id,
+    text: e.text,
+    date: e.date
+  }));
+
+  renderTasks();
+  renderGoals();
+  renderEvents();
+
+  showAuthStatus("Облачная память JARVIS синхронизирована.");
+}
+
+// ========================================
+// АВТОРИЗАЦИЯ
+// ========================================
+
+$("loginForm").addEventListener("submit", async e => {
+  e.preventDefault();
+
+  const email = $("loginEmail").value.trim();
+  const password = $("loginPassword").value;
+  const button = $("loginForm").querySelector('button[type="submit"]');
+
+  button.disabled = true;
+  showAuthStatus("Выполняю вход в JARVIS...");
+
+  const { data, error } = await supabaseClient.auth.signInWithPassword({
+    email,
+    password
   });
 
-  supabaseClient.auth.onAuthStateChange((_event, session) => {
+  button.disabled = false;
+
+  if (error) {
+    showAuthStatus("Ошибка входа: " + error.message);
+    return;
+  }
+
+  $("loginPassword").value = "";
+  currentUser = data.user;
+  updateAuthInterface(data.session);
+  await loadCloudData();
+});
+
+$("logoutButton").addEventListener("click", async () => {
+  showAuthStatus("Выполняю выход...");
+
+  const { error } = await supabaseClient.auth.signOut();
+
+  if (error) {
+    showCloudError(error);
+    return;
+  }
+
+  currentUser = null;
+  loadingVersion++;
+  tasks = [];
+  goals = [];
+  events = [];
+
+  renderTasks();
+  renderGoals();
+  renderEvents();
+  updateAuthInterface(null);
+});
+
+supabaseClient.auth.onAuthStateChange((event, session) => {
+  if (event === "INITIAL_SESSION") {
+    currentUser = session?.user || null;
     updateAuthInterface(session);
-  });
 
-  if (loginForm) {
-    loginForm.addEventListener("submit", async e => {
-      e.preventDefault();
-
-      const email = $("loginEmail").value.trim();
-      const password = $("loginPassword").value;
-
-      const submitButton = loginForm.querySelector('button[type="submit"]');
-      if (submitButton) submitButton.disabled = true;
-
-      showAuthStatus("Выполняю вход в JARVIS...");
-
-      const { data, error } =
-        await supabaseClient.auth.signInWithPassword({
-          email,
-          password
-        });
-
-      if (submitButton) submitButton.disabled = false;
-
-      if (error) {
-        showAuthStatus("Ошибка входа: " + error.message);
-        return;
-      }
-
-      updateAuthInterface(data.session);
-      $("loginPassword").value = "";
-    });
+    if (currentUser) {
+      loadCloudData();
+    }
   }
-
-  if (logoutButton) {
-    logoutButton.addEventListener("click", async () => {
-      showAuthStatus("Выполняю выход...");
-
-      const { error } = await supabaseClient.auth.signOut();
-
-      if (error) {
-        showAuthStatus("Ошибка выхода: " + error.message);
-        return;
-      }
-
-      updateAuthInterface(null);
-    });
-  }
-
-} else {
-  showAuthStatus("Не удалось загрузить библиотеку Supabase. Проверь подключение к интернету.");
-}
+});
 
 // ========================================
 // ЗАДАЧИ
 // ========================================
 
 function renderTasks() {
-  let el = $("taskList");
+  const el = $("taskList");
   el.innerHTML = "";
 
   if (!tasks.length) {
@@ -133,31 +183,51 @@ function renderTasks() {
   } else {
     el.className = "items";
 
-    tasks.forEach((t, i) => {
-      let r = document.createElement("div");
-      r.className = "item" + (t.done ? " done" : "");
+    tasks.forEach(task => {
+      const r = document.createElement("div");
+      r.className = "item" + (task.done ? " done" : "");
 
-      let c = document.createElement("input");
+      const c = document.createElement("input");
       c.type = "checkbox";
-      c.checked = t.done;
+      c.checked = task.done;
 
-      c.onchange = () => {
-        tasks[i].done = c.checked;
-        write("jarvis_tasks", tasks);
+      c.onchange = async () => {
+        const previous = task.done;
+        task.done = c.checked;
         renderTasks();
+
+        const { error } = await supabaseClient
+          .from("tasks")
+          .update({ done: task.done })
+          .eq("id", task.id);
+
+        if (error) {
+          task.done = previous;
+          renderTasks();
+          showCloudError(error);
+        }
       };
 
-      let s = document.createElement("span");
+      const s = document.createElement("span");
       s.className = "item-text";
-      s.textContent = t.text;
+      s.textContent = task.text;
 
-      let d = document.createElement("button");
+      const d = document.createElement("button");
       d.className = "delete";
       d.textContent = "×";
 
-      d.onclick = () => {
-        tasks.splice(i, 1);
-        write("jarvis_tasks", tasks);
+      d.onclick = async () => {
+        const { error } = await supabaseClient
+          .from("tasks")
+          .delete()
+          .eq("id", task.id);
+
+        if (error) {
+          showCloudError(error);
+          return;
+        }
+
+        tasks = tasks.filter(t => t.id !== task.id);
         renderTasks();
       };
 
@@ -175,7 +245,7 @@ function renderTasks() {
 // ========================================
 
 function renderGoals() {
-  let el = $("goalList");
+  const el = $("goalList");
   el.innerHTML = "";
 
   if (!goals.length) {
@@ -184,21 +254,30 @@ function renderGoals() {
   } else {
     el.className = "items";
 
-    goals.forEach((g, i) => {
-      let r = document.createElement("div");
-      let s = document.createElement("span");
-      let d = document.createElement("button");
+    goals.forEach(goal => {
+      const r = document.createElement("div");
+      const s = document.createElement("span");
+      const d = document.createElement("button");
 
       r.className = "item";
       s.className = "item-text";
-      s.textContent = g;
+      s.textContent = goal.text;
 
       d.className = "delete";
       d.textContent = "×";
 
-      d.onclick = () => {
-        goals.splice(i, 1);
-        write("jarvis_goals", goals);
+      d.onclick = async () => {
+        const { error } = await supabaseClient
+          .from("goals")
+          .delete()
+          .eq("id", goal.id);
+
+        if (error) {
+          showCloudError(error);
+          return;
+        }
+
+        goals = goals.filter(g => g.id !== goal.id);
         renderGoals();
       };
 
@@ -213,7 +292,7 @@ function renderGoals() {
 // ========================================
 
 function renderEvents() {
-  let el = $("eventList");
+  const el = $("eventList");
   el.innerHTML = "";
 
   if (!events.length) {
@@ -223,89 +302,167 @@ function renderEvents() {
   } else {
     el.className = "items";
 
-    events.sort((a, b) => a.date.localeCompare(b.date));
+    [...events]
+      .sort((a, b) => a.date.localeCompare(b.date))
+      .forEach(event => {
+        const r = document.createElement("div");
+        const s = document.createElement("span");
+        const d = document.createElement("button");
 
-    events.forEach((e, i) => {
-      let r = document.createElement("div");
-      let s = document.createElement("span");
-      let d = document.createElement("button");
+        r.className = "item";
+        s.className = "item-text";
 
-      r.className = "item";
-      s.className = "item-text";
+        s.textContent =
+          `${new Date(event.date + "T12:00:00").toLocaleDateString(
+            "ru-RU",
+            { day: "numeric", month: "long", year: "numeric" }
+          )} — ${event.text}`;
 
-      s.textContent =
-        `${new Date(e.date + "T12:00:00").toLocaleDateString("ru-RU", {
-          day: "numeric",
-          month: "long",
-          year: "numeric"
-        })} — ${e.text}`;
+        d.className = "delete";
+        d.textContent = "×";
 
-      d.className = "delete";
-      d.textContent = "×";
+        d.onclick = async () => {
+          const { error } = await supabaseClient
+            .from("events")
+            .delete()
+            .eq("id", event.id);
 
-      d.onclick = () => {
-        events.splice(i, 1);
-        write("jarvis_events", events);
-        renderEvents();
-      };
+          if (error) {
+            showCloudError(error);
+            return;
+          }
 
-      r.append(s, d);
-      el.append(r);
-    });
+          events = events.filter(e => e.id !== event.id);
+          renderEvents();
+        };
+
+        r.append(s, d);
+        el.append(r);
+      });
   }
 }
 
 // ========================================
-// ФОРМЫ ДОБАВЛЕНИЯ
+// ДОБАВЛЕНИЕ ЗАДАЧ
 // ========================================
 
-$("taskForm").onsubmit = e => {
+$("taskForm").onsubmit = async e => {
   e.preventDefault();
 
+  if (!currentUser) {
+    showAuthStatus("Сначала войди в аккаунт JARVIS.");
+    return;
+  }
+
+  const text = $("taskInput").value.trim();
+  if (!text) return;
+
+  const button = $("taskForm").querySelector('button[type="submit"]');
+  if (button) button.disabled = true;
+
+  const { data, error } = await supabaseClient
+    .from("tasks")
+    .insert({ text, done: false })
+    .select()
+    .single();
+
+  if (button) button.disabled = false;
+
+  if (error) {
+    showCloudError(error);
+    return;
+  }
+
   tasks.push({
-    text: $("taskInput").value.trim(),
-    done: false
+    id: data.id,
+    text: data.text,
+    done: data.done
   });
 
-  write("jarvis_tasks", tasks);
   $("taskInput").value = "";
   renderTasks();
 };
 
-$("goalForm").onsubmit = e => {
+// ========================================
+// ДОБАВЛЕНИЕ ЦЕЛЕЙ
+// ========================================
+
+$("goalForm").onsubmit = async e => {
   e.preventDefault();
 
-  goals.push($("goalInput").value.trim());
+  if (!currentUser) {
+    showAuthStatus("Сначала войди в аккаунт JARVIS.");
+    return;
+  }
 
-  write("jarvis_goals", goals);
+  const text = $("goalInput").value.trim();
+  if (!text) return;
+
+  const { data, error } = await supabaseClient
+    .from("goals")
+    .insert({ text })
+    .select()
+    .single();
+
+  if (error) {
+    showCloudError(error);
+    return;
+  }
+
+  goals.push({
+    id: data.id,
+    text: data.text
+  });
+
   $("goalInput").value = "";
   renderGoals();
 };
 
-$("eventForm").onsubmit = e => {
+// ========================================
+// ДОБАВЛЕНИЕ СОБЫТИЙ
+// ========================================
+
+$("eventForm").onsubmit = async e => {
   e.preventDefault();
 
+  if (!currentUser) {
+    showAuthStatus("Сначала войди в аккаунт JARVIS.");
+    return;
+  }
+
+  const text = $("eventInput").value.trim();
+  const date = $("eventDate").value;
+
+  if (!text || !date) return;
+
+  const { data, error } = await supabaseClient
+    .from("events")
+    .insert({ text, date })
+    .select()
+    .single();
+
+  if (error) {
+    showCloudError(error);
+    return;
+  }
+
   events.push({
-    text: $("eventInput").value.trim(),
-    date: $("eventDate").value
+    id: data.id,
+    text: data.text,
+    date: data.date
   });
 
-  write("jarvis_events", events);
   $("eventInput").value = "";
   $("eventDate").value = "";
   renderEvents();
 };
 
 // ========================================
-// ЗАМЕТКИ
+// ЛИЧНАЯ ЗАМЕТКА
 // ========================================
 
 $("saveReflection").onclick = () => {
-  localStorage.setItem(
-    "jarvis_reflection",
-    $("reflection").value
-  );
-
+  localStorage.setItem("jarvis_reflection", $("reflection").value);
   $("reflectionStatus").textContent =
     "Заметка сохранена на этом устройстве.";
 };
@@ -314,11 +471,11 @@ $("reflection").value =
   localStorage.getItem("jarvis_reflection") || "";
 
 // ========================================
-// УТРЕННИЙ БРИФИНГ
+// БРИФИНГ
 // ========================================
 
 $("briefBtn").onclick = () => {
-  let open = tasks.filter(t => !t.done);
+  const open = tasks.filter(t => !t.done);
 
   $("briefText").textContent = tasks.length
     ? `У тебя ${open.length} невыполненных задач и ${goals.length} записанных целей. ${
@@ -331,8 +488,7 @@ $("briefBtn").onclick = () => {
   $("briefDialog").showModal();
 };
 
-$("closeBrief").onclick = () =>
-  $("briefDialog").close();
+$("closeBrief").onclick = () => $("briefDialog").close();
 
 // ========================================
 // ВКЛАДКИ
@@ -367,30 +523,13 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 
   navigator.serviceWorker.register("./sw.js", {
     updateViaCache: "none"
-  })
-    .then(registration => {
-      registration.update().catch(() => {});
-
-      registration.addEventListener("updatefound", () => {
-        const worker = registration.installing;
-        if (!worker) return;
-
-        worker.addEventListener("statechange", () => {});
-      });
-    })
-    .catch(() => {});
+  }).then(registration => {
+    registration.update().catch(() => {});
+  }).catch(() => {});
 }
 
 // ========================================
-// ЗАПУСК
-// ========================================
-
-renderTasks();
-renderGoals();
-renderEvents();
-
-// ========================================
-// API ДЛЯ ГОЛОСОВОГО JARVIS
+// ГОЛОСОВОЙ API JARVIS
 // ========================================
 
 window.JARVIS_APP = {
@@ -411,24 +550,40 @@ window.JARVIS_APP = {
       };
     }
 
-    tasks.push({
-      text,
-      done: false
-    });
+    if (!currentUser) {
+      return {
+        ok: false,
+        message: "Сначала войди в аккаунт JARVIS."
+      };
+    }
 
-    write("jarvis_tasks", tasks);
-    renderTasks();
+    supabaseClient.from("tasks")
+      .insert({ text, done: false })
+      .select()
+      .single()
+      .then(({ data, error }) => {
+        if (error) {
+          showCloudError(error);
+          return;
+        }
+
+        tasks.push({
+          id: data.id,
+          text: data.text,
+          done: data.done
+        });
+
+        renderTasks();
+      });
 
     return {
       ok: true,
-      message: "Задача добавлена: " + text
+      message: "Отправляю задачу в облако: " + text
     };
   },
 
   completeTask(searchText) {
-    const query = String(searchText || "")
-      .trim()
-      .toLowerCase();
+    const query = String(searchText || "").trim().toLowerCase();
 
     if (!query) {
       return {
@@ -438,8 +593,7 @@ window.JARVIS_APP = {
     }
 
     const task = tasks.find(item =>
-      !item.done &&
-      item.text.toLowerCase().includes(query)
+      !item.done && item.text.toLowerCase().includes(query)
     );
 
     if (!task) {
@@ -449,9 +603,26 @@ window.JARVIS_APP = {
       };
     }
 
+    if (!currentUser) {
+      return {
+        ok: false,
+        message: "Сначала войди в аккаунт JARVIS."
+      };
+    }
+
     task.done = true;
-    write("jarvis_tasks", tasks);
     renderTasks();
+
+    supabaseClient.from("tasks")
+      .update({ done: true })
+      .eq("id", task.id)
+      .then(({ error }) => {
+        if (error) {
+          task.done = false;
+          renderTasks();
+          showCloudError(error);
+        }
+      });
 
     return {
       ok: true,
@@ -459,3 +630,27 @@ window.JARVIS_APP = {
     };
   }
 };
+
+// ========================================
+// ПЕРВЫЙ ЗАПУСК
+// ========================================
+
+renderTasks();
+renderGoals();
+renderEvents();
+
+supabaseClient.auth.getSession().then(({ data, error }) => {
+  if (error) {
+    showAuthStatus("Не удалось проверить вход: " + error.message);
+    return;
+  }
+
+  if (data.session) {
+    currentUser = data.session.user;
+    updateAuthInterface(data.session);
+    loadCloudData();
+  } else {
+    currentUser = null;
+    updateAuthInterface(null);
+  }
+});
