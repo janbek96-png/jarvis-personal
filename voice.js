@@ -1,3 +1,4 @@
+
 (() => {
   const $ = id => document.getElementById(id);
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -7,8 +8,11 @@
   let rec = null;
   let listening = false;
   let voices = [];
-  let previousInteractionId = localStorage.getItem("jarvis_previous_interaction_id");
   let busy = false;
+
+  let previousInteractionId = localStorage.getItem(
+    "jarvis_previous_interaction_id"
+  );
 
   function status(text, state = "") {
     $("voiceStatus").textContent = text;
@@ -25,8 +29,13 @@
   }
 
   function loadVoices() {
+    if (!("speechSynthesis" in window)) return;
+
     voices = speechSynthesis.getVoices();
+
     const select = $("voiceSelect");
+    if (!select) return;
+
     const old = select.value;
 
     select.innerHTML =
@@ -52,77 +61,109 @@
       return;
     }
 
-    speechSynthesis.cancel();
+    try {
+      loadVoices();
 
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "ru-RU";
+      speechSynthesis.cancel();
+      speechSynthesis.resume();
 
-    const russian = voices.filter(v =>
-      v.lang && v.lang.toLowerCase().startsWith("ru")
-    );
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "ru-RU";
 
-    const selected = $("voiceSelect").value;
+      const russian = voices.filter(v =>
+        v.lang && v.lang.toLowerCase().startsWith("ru")
+      );
 
-    utterance.voice = selected === "auto"
-      ? (
-          russian.find(v =>
-            /female|woman|anna|alena|milena|katya|irina/i.test(v.name)
-          ) || russian[0] || null
-        )
-      : (voices[Number(selected)] || null);
+      const selected = $("voiceSelect").value;
 
-    utterance.rate = 0.96;
-    utterance.pitch = 1.05;
+      utterance.voice = selected === "auto"
+        ? (
+            russian.find(v =>
+              /female|woman|anna|alena|milena|katya|irina/i.test(v.name)
+            ) || russian[0] || null
+          )
+        : (voices[Number(selected)] || null);
 
-    utterance.onstart = () => status("JARVIS отвечает…", "speak");
-    utterance.onend = () =>
-      status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+      utterance.rate = 0.96;
+      utterance.pitch = 1.05;
 
-    speechSynthesis.speak(utterance);
+      utterance.onstart = () => {
+        status("JARVIS отвечает…", "speak");
+      };
+
+      utterance.onend = () => {
+        status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+      };
+
+      utterance.onerror = event => {
+        console.error("Ошибка озвучивания:", event.error);
+        status("Не удалось озвучить ответ");
+      };
+
+      speechSynthesis.speak(utterance);
+
+    } catch (error) {
+      console.error("Ошибка голосового движка:", error);
+      status("Ошибка озвучивания");
+    }
   }
 
   function handleTaskCommand(message) {
-  const text = message.trim();
+    const text = message.trim();
 
-  const addMatch = text.match(/^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i);
-  if (addMatch) {
-    const result = window.JARVIS_APP?.addTask(addMatch[1]);
-    return result?.message || "Не удалось добавить задачу.";
+    const addMatch = text.match(
+      /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
+    );
+
+    if (addMatch) {
+      const result = window.JARVIS_APP?.addTask(addMatch[1]);
+      return result?.message || "Не удалось добавить задачу.";
+    }
+
+    if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(text)) {
+      const tasks = window.JARVIS_APP?.getTasks() || [];
+
+      if (!tasks.length) return "Пока задач нет.";
+
+      return "Твои задачи:\n" + tasks.map((task, i) =>
+        `${i + 1}. ${task.done ? "✓" : "○"} ${task.text}`
+      ).join("\n");
+    }
+
+    const doneMatch = text.match(
+      /^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i
+    );
+
+    if (doneMatch) {
+      const result = window.JARVIS_APP?.completeTask(doneMatch[1]);
+      return result?.message || "Не удалось найти такую задачу.";
+    }
+
+    return null;
   }
 
-  if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(text)) {
-    const tasks = window.JARVIS_APP?.getTasks() || [];
-    if (!tasks.length) return "Пока задач нет.";
-    return "Твои задачи:\n" + tasks.map((task, i) =>
-      `${i + 1}. ${task.done ? "✓" : "○"} ${task.text}`
-    ).join("\n");
-  }
-
-  const doneMatch = text.match(/^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i);
-  if (doneMatch) {
-    const result = window.JARVIS_APP?.completeTask(doneMatch[1]);
-    return result?.message || "Не удалось найти такую задачу.";
-  }
-
-  return null;
-}
   async function askJarvis(message) {
     const taskReply = handleTaskCommand(message);
-  if (taskReply) {
-    show("JARVIS", taskReply);
-    say(taskReply);
-    return;
-  }
-    if (busy) return;
+
+    if (taskReply) {
+      show("JARVIS", taskReply);
+      say(taskReply);
+      return;
+    }
+
+    if (busy) {
+      show("JARVIS", "Я ещё обрабатываю предыдущий запрос. Дай мне немного времени.");
+      status("Обрабатываю предыдущий запрос");
+      return;
+    }
 
     busy = true;
     status("JARVIS думает…");
 
     try {
-      previousInteractionId = localStorage.getItem("jarvis_previous_interaction_id");
-      
-      console.log("ID перед отправкой:", previousInteractionId);
-      console.log("ID из хранилища:", localStorage.getItem("jarvis_previous_interaction_id"));
+      previousInteractionId = localStorage.getItem(
+        "jarvis_previous_interaction_id"
+      );
 
       const response = await fetch(API_URL, {
         method: "POST",
@@ -154,8 +195,11 @@
 
       if (data.interactionId) {
         previousInteractionId = data.interactionId;
-        localStorage.setItem("jarvis_previous_interaction_id", data.interactionId);
-        console.log("JARVIS: interactionId сохранён", data.interactionId);
+
+        localStorage.setItem(
+          "jarvis_previous_interaction_id",
+          data.interactionId
+        );
       }
 
       show("JARVIS", data.reply);
@@ -164,12 +208,11 @@
     } catch (error) {
       console.error("JARVIS API error:", error);
 
-      show(
-        "JARVIS",
+      const errorText =
         "Не удалось связаться с ИИ. " +
-        (error.message || "Проверь интернет и Worker.")
-      );
+        (error.message || "Проверь интернет и Worker.");
 
+      show("JARVIS", errorText);
       status("Ошибка соединения");
 
     } finally {
@@ -187,70 +230,115 @@
       return;
     }
 
-    try {
-      rec = new SR();
-      rec.lang = "ru-RU";
-      rec.interimResults = true;
-      rec.continuous = false;
+    if (listening) return;
 
-      rec.onstart = () => {
+    if (busy) {
+      status("JARVIS ещё отвечает");
+      show("JARVIS", "Подожди немного, я ещё обрабатываю предыдущий запрос.");
+      return;
+    }
+
+    try {
+      const recognition = new SR();
+      rec = recognition;
+
+      let finalTranscript = "";
+      let submitted = false;
+
+      recognition.lang = "ru-RU";
+      recognition.interimResults = true;
+      recognition.continuous = false;
+      recognition.maxAlternatives = 1;
+
+      recognition.onstart = () => {
         listening = true;
         status("Слушаю тебя…", "listen");
       };
 
-      rec.onresult = event => {
-        let transcript = "";
+      recognition.onresult = event => {
+        let interimTranscript = "";
+        let receivedFinal = false;
 
         for (let i = event.resultIndex; i < event.results.length; i++) {
-          transcript += event.results[i][0].transcript;
+          const result = event.results[i];
+          const recognizedText = result[0].transcript.trim();
+
+          if (!recognizedText) continue;
+
+          if (result.isFinal) {
+            finalTranscript += (finalTranscript ? " " : "") + recognizedText;
+            receivedFinal = true;
+          } else {
+            interimTranscript += recognizedText + " ";
+          }
         }
 
-        if (transcript.trim()) {
-          show("Ты", transcript.trim());
+        const visibleText = (
+          finalTranscript + " " + interimTranscript
+        ).trim();
+
+        if (visibleText) {
+          show("Ты", visibleText);
         }
 
-        const finalResult = [...event.results].some(
-          result => result.isFinal
-        );
-
-        if (finalResult && transcript.trim()) {
-          askJarvis(transcript.trim());
+        if (receivedFinal && finalTranscript.trim() && !submitted) {
+          submitted = true;
+          askJarvis(finalTranscript.trim());
         }
       };
 
-      rec.onerror = event => {
+      recognition.onerror = event => {
         listening = false;
-        status("Проблема с микрофоном");
+
+        if (rec === recognition) rec = null;
+
+        if (event.error === "aborted") {
+          status("Готов к команде");
+          return;
+        }
 
         const errors = {
           "not-allowed": "Нет доступа к микрофону. Разреши его для сайта.",
-          "no-speech": "Я не услышала речь. Попробуй ещё раз.",
+          "no-speech": "Я не услышал речь. Попробуй ещё раз.",
           "network": "Ошибка сети при распознавании речи.",
           "audio-capture": "Не удалось получить звук с микрофона.",
-          "service-not-allowed": "Сервис распознавания речи недоступен."
+          "service-not-allowed": "Сервис распознавания речи недоступен.",
+          "language-not-supported": "Распознавание русского языка недоступно."
         };
 
-        show(
-          "JARVIS",
-          errors[event.error] ||
-          ("Не удалось распознать речь: " + event.error)
-        );
+        const message = errors[event.error] ||
+          ("Не удалось распознать речь: " + event.error);
+
+        show("JARVIS", message);
+        status("Ошибка распознавания");
       };
 
-      rec.onend = () => {
+      recognition.onend = () => {
         listening = false;
 
+        if (rec === recognition) rec = null;
+
+        if (!submitted && finalTranscript.trim()) {
+          submitted = true;
+          askJarvis(finalTranscript.trim());
+          return;
+        }
+
         if ($("voiceStatus").textContent === "Слушаю тебя…") {
-          status("Готов к разговору");
+          status(mode === "dialog" ? "Твой ход" : "Готов к команде");
         }
       };
 
-      rec.start();
+      recognition.start();
 
     } catch (error) {
       listening = false;
+      rec = null;
+
+      console.error("Ошибка запуска микрофона:", error);
+
       status("Не удалось включить микрофон");
-      show("JARVIS", "Попробуй нажать кнопку ещё раз.");
+      show("JARVIS", "Не удалось запустить распознавание. Попробуй нажать кнопку ещё раз.");
     }
   }
 
@@ -304,3 +392,4 @@
       "Голосовой ввод зависит от поддержки браузера. Можно начать с текстового поля.";
   }
 })();
+
