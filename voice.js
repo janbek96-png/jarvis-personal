@@ -119,6 +119,8 @@
     status("JARVIS думает…");
 
     try {
+      previousInteractionId = localStorage.getItem("jarvis_previous_interaction_id");
+      
       console.log("ID перед отправкой:", previousInteractionId);
       console.log("ID из хранилища:", localStorage.getItem("jarvis_previous_interaction_id"));
 
