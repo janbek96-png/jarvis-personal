@@ -18,7 +18,24 @@
 <main class="app">
 <header class="top"><div><div class="eyebrow">PERSONAL ASSISTANT</div><h1>J.A.R.V.I.S.</h1><p id="todayLine">Твой личный командный центр</p></div><div class="status"><span></span> ONLINE</div></header>
 <section class="hero panel"><div class="orb"><div class="orb-core">J</div></div><div class="hero-copy"><div class="eyebrow">ДОБРО ПОЖАЛОВАТЬ</div><h2>Привет, напарник.</h2><p>Давай наведём порядок в планах и сделаем сегодняшний день осмысленным.</p><button id="briefBtn" class="secondary">Мой план на сегодня</button></div></section>
-<section class="panel voice-panel"><div class="voice-heading"><div><div class="eyebrow">ГОЛОСОВОЙ ИНТЕРФЕЙС</div><h2>Поговорим?</h2></div><span id="voiceStatus" class="voice-status">Готов к разговору</span></div><div class="voice-orb" id="voiceOrb">J</div><div class="voice-modes"><button type="button" class="voice-mode active" data-mode="push">Команды</button><button type="button" class="voice-mode" data-mode="dialog">Диалог</button></div><button type="button" id="micButton" class="mic-button">🎙 Начать говорить</button><p class="voice-hint" id="voiceHint">Нажми кнопку и произнеси команду. Например: «Добавь задачу купить продукты».</p><div class="voice-transcript" id="voiceTranscript" aria-live="polite">Здесь появится распознанная речь и ответ JARVIS.</div><div class="voice-fallback"><input id="voiceTextInput" maxlength="240" placeholder="Или напиши сообщение..."><button type="button" id="sendTextButton">Отправить</button></div><div class="voice-settings"><label for="voiceSelect">Голос ответа</label><select id="voiceSelect"><option value="auto">Женский голос (автовыбор)</option></select><label class="voice-toggle"><input id="speakToggle" type="checkbox" checked> Озвучивать ответы</label></div></section><nav class="tabs"><button class="tab active" data-tab="today">Сегодня</button><button class="tab" data-tab="goals">Цели</button><button class="tab" data-tab="events">События</button></nav>
+<section class="panel voice-panel"><div class="voice-heading"><div><div class="eyebrow">ГОЛОСОВОЙ ИНТЕРФЕЙС</div><h2>Поговорим?</h2></div><span id="voiceStatus" class="voice-status">Готов к разговору</span></div><div class="voice-orb" id="voiceOrb">J</div><div class="voice-modes"><button type="button" class="voice-mode active" data-mode="push">Команды</button><button type="button" class="voice-mode" data-mode="dialog">Диалог</button></div><button type="button" id="micButton" class="mic-button">🎙 Начать говорить</button><p class="voice-hint" id="voiceHint">Нажми кнопку и произнеси команду. Например: «Добавь задачу купить продукты».</p><div class="voice-transcript" id="voiceTranscript" aria-live="polite">Здесь появится распознанная речь и ответ JARVIS.</div><div class="voice-fallback"><input id="voiceTextInput" maxlength="240" placeholder="Или напиши сообщение..."><button type="button" id="sendTextButton">Отправить</button></div><div class="voice-settings"><label for="voiceSelect">Голос ответа</label><select id="voiceSelect"><option value="auto">Женский голос (автовыбор)</option></select><label class="voice-toggle"><input id="speakToggle" type="checkbox" checked> Озвучивать ответы</label></div></section><section class="panel" id="authPanel">
+  <div class="eyebrow">ОБЛАЧНАЯ ПАМЯТЬ JARVIS</div>
+  <h2>Вход в аккаунт</h2>
+  <p id="authStatus">Войди, чтобы синхронизировать данные между устройствами.</p>
+
+  <form id="loginForm">
+    <input id="loginEmail" type="email"
+      placeholder="Твой email" required>
+    <input id="loginPassword" type="password"
+      placeholder="Пароль" required>
+    <button type="submit">Войти в JARVIS</button>
+  </form>
+
+  <button type="button" id="logoutButton" hidden>
+    Выйти из аккаунта
+  </button>
+</section>
+  <nav class="tabs"><button class="tab active" data-tab="today">Сегодня</button><button class="tab" data-tab="goals">Цели</button><button class="tab" data-tab="events">События</button></nav>
 <section id="today" class="view active"><div class="section-head"><div><div class="eyebrow">ФОКУС</div><h2>Задачи на сегодня</h2></div><div class="counter" id="taskCount">0 / 0</div></div>
 <form id="taskForm" class="add-form"><input id="taskInput" maxlength="120" placeholder="Например: закончить отчёт" required><button aria-label="Добавить задачу">+</button></form><div id="taskList" class="items empty">Пока задач нет. Добавь первую.</div>
 <div class="panel reflection"><div class="eyebrow">ВЕЧЕРНИЙ РИТУАЛ</div><h3>Короткий разбор дня</h3><textarea id="reflection" placeholder="Что сегодня получилось? Что важно перенести на завтра?"></textarea><button id="saveReflection" class="secondary">Сохранить заметку</button><p id="reflectionStatus" class="hint" aria-live="polite"></p></div></section>
