@@ -198,64 +198,150 @@ async function handleTaskCommand(message) {
   }
 
   // Распознавание даты
-  function parseEventDate(value) {
-    const source = value
-      .toLowerCase()
-      .replace(/ё/g, "е")
-      .replace(/[–—−]/g, "-")
-      .trim();
+  
+function parseEventDate(value) {
+  const source = value
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[–—−]/g, "-")
+    .replace(/[,.]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 
-    let match;
-
-    // ГГГГ-ММ-ДД
-    match = source.match(
-      /(?:^|\D)(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})(?!\d)/
-    );
-
-    if (match) {
-      return validDate(
-        Number(match[1]),
-        Number(match[2]),
-        Number(match[3])
-      );
+  function validDate(year, month, day) {
+    if (
+      year < 1000 || year > 9999 ||
+      month < 1 || month > 12 ||
+      day < 1 || day > 31
+    ) {
+      return null;
     }
 
-    // ДД.ММ.ГГГГ, ДД-ММ-ГГГГ, ДД ММ ГГГГ
-    match = source.match(
-      /(?:^|\D)(\d{1,2})\s*[./ -]\s*(\d{1,2})\s*[./ -]\s*(\d{4})(?!\d)/
-    );
+    const date = new Date(Date.UTC(year, month - 1, day));
 
-    if (match) {
-      return validDate(
-        Number(match[3]),
-        Number(match[2]),
-        Number(match[1])
-      );
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
     }
 
-    // Голосовой вариант:
-    // две тысячи 26-е 12-е 07-е
-    // 2026-е 12-е 07-е
-    match = source.match(
-      /(?:две\s+тысячи\s+)?(\d{2,4})(?:\s*[-]?\s*(?:е|го|ый|ое))?\s*[-,\s]+(\d{1,2})(?:\s*[-]?\s*(?:е|го|ый|ое))?\s*[-,\s]+(\d{1,2})(?:\s*[-]?\s*(?:е|го|ый|ое))?/
-    );
-
-    if (match) {
-      let year = Number(match[1]);
-
-      if (source.includes("две тысячи") && year < 100) {
-        year += 2000;
-      }
-
-      return validDate(
-        year,
-        Number(match[2]),
-        Number(match[3])
-      );
-    }
-
-    return null;
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   }
+
+  let match;
+
+  // Формат ГГГГ-ММ-ДД
+  match = source.match(
+    /(?:^|\D)(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})(?!\d)/
+  );
+
+  if (match) {
+    return validDate(+match[1], +match[2], +match[3]);
+  }
+
+  // Форматы ДД ММ ГГГГ, ДД.ММ.ГГГГ, ДД-ММ-ГГГГ
+  match = source.match(
+    /(?:^|\D)(\d{1,2})\s*[./ -]\s*(\d{1,2})\s*[./ -]\s*(\d{4})(?!\d)/
+  );
+
+  if (match) {
+    return validDate(+match[3], +match[2], +match[1]);
+  }
+
+  // Числа, распознанные голосом с окончаниями
+  match = source.match(
+    /(?:две\s+тысячи\s+)?(\d{2,4})(?:-?(?:е|го|ый|ое|ого))?\s+(\d{1,2})(?:-?(?:е|го|ый|ое|ого))?\s+(\d{1,2})(?:-?(?:е|го|ый|ое|ого))?/
+  );
+
+  if (match) {
+    let year = +match[1];
+
+    if (source.includes("две тысячи") && year < 100) {
+      year += 2000;
+    }
+
+    return validDate(year, +match[2], +match[3]);
+  }
+
+  // Словесные числительные для дня, месяца и года
+  const numbers = {
+    "первое": 1, "первого": 1, "первый": 1,
+    "второе": 2, "второго": 2, "второй": 2,
+    "третье": 3, "третьего": 3, "третий": 3,
+    "четвертое": 4, "четвертого": 4, "четвертый": 4,
+    "пятое": 5, "пятого": 5, "пятый": 5,
+    "шестое": 6, "шестого": 6, "шестой": 6,
+    "седьмое": 7, "седьмого": 7, "седьмой": 7,
+    "восьмое": 8, "восьмого": 8, "восьмой": 8,
+    "девятое": 9, "девятого": 9, "девятый": 9,
+    "десятое": 10, "десятого": 10, "десятый": 10,
+    "одиннадцатое": 11, "одиннадцатого": 11,
+    "двенадцатое": 12, "двенадцатого": 12,
+    "тринадцатое": 13, "тринадцатого": 13,
+    "четырнадцатое": 14, "четырнадцатого": 14,
+    "пятнадцатое": 15, "пятнадцатого": 15,
+    "шестнадцатое": 16, "шестнадцатого": 16,
+    "семнадцатое": 17, "семнадцатого": 17,
+    "восемнадцатое": 18, "восемнадцатого": 18,
+    "девятнадцатое": 19, "девятнадцатого": 19,
+    "двадцатое": 20, "двадцатого": 20,
+    "двадцать": 20,
+    "двадцать первое": 21, "двадцать первое": 21,
+    "двадцать второе": 22, "двадцать третье": 23,
+    "двадцать четвертое": 24, "двадцать пятое": 25,
+    "двадцать шестое": 26, "двадцать седьмое": 27,
+    "двадцать восьмое": 28, "двадцать девятое": 29,
+    "тридцатое": 30, "тридцатого": 30,
+    "тридцать первое": 31
+  };
+
+  const months = {
+    "января": 1, "январь": 1,
+    "февраля": 2, "февраль": 2,
+    "марта": 3, "март": 3,
+    "апреля": 4, "апрель": 4,
+    "мая": 5, "май": 5,
+    "июня": 6, "июнь": 6,
+    "июля": 7, "июль": 7,
+    "августа": 8, "август": 8,
+    "сентября": 9, "сентябрь": 9,
+    "октября": 10, "октябрь": 10,
+    "ноября": 11, "ноябрь": 11,
+    "декабря": 12, "декабрь": 12
+  };
+
+  // Год: две тысячи двадцать шестое / двадцать шестого
+  const yearMatch = source.match(
+    /две\s+тысячи\s+(двадцать|тридцать)\s+(первое|первого|второе|второго|третье|третьего|четвертое|четвертого|пятое|пятого|шестое|шестого|седьмое|седьмого|восьмое|восьмого|девятое|девятого|десятое|десятого)/
+  );
+
+  if (yearMatch) {
+    const tens = yearMatch[1] === "двадцать" ? 20 : 30;
+    const yearUnit = numbers[yearMatch[2]];
+
+    const year = 2000 + tens + yearUnit;
+
+    const beforeYear = source.slice(0, yearMatch.index).trim();
+    const parts = beforeYear.split(/\s+/);
+
+    let day = null;
+    let month = null;
+
+    if (parts.length >= 2) {
+      day = numbers[parts[0]] || Number(parts[0]);
+      month = months[parts[1]] || numbers[parts[1]] || Number(parts[1]);
+    }
+
+    if (day && month) {
+      return validDate(year, month, day);
+    }
+  }
+
+  return null;
+}
+
 
   // Добавление цели
   const addGoalMatch = text.match(
