@@ -11,6 +11,8 @@
   let voices = [];
   let busy = false;
   let dialogResumeTimer = null;
+  let jarvisSpeaking = false;
+  let requestTimeout = null;
 
   let previousInteractionId = localStorage.getItem(
     "jarvis_previous_interaction_id"
@@ -36,7 +38,6 @@
     $("voiceStatus").dataset.state = state;
   }
 
-  // Исправлено: используем реальный ID из index.html — voiceTranscript.
   function show(author, text, updateCurrentUserMessage = false) {
     const history = $("voiceTranscript");
 
@@ -45,13 +46,11 @@
       return;
     }
 
-    // Убираем первоначальную подсказку при первом сообщении.
     if (!history.dataset.hasMessages) {
       history.textContent = "";
       history.dataset.hasMessages = "true";
     }
 
-    // Обновляем промежуточное распознавание в одной строке.
     const lastMessage = history.lastElementChild;
 
     if (
@@ -119,8 +118,32 @@
     }
   }
 
+  function scheduleDialogResume() {
+    if (dialogResumeTimer) clearTimeout(dialogResumeTimer);
+
+    if (mode !== "dialog" || !dialogActive) return;
+
+    dialogResumeTimer = setTimeout(() => {
+      dialogResumeTimer = null;
+
+      if (
+        mode === "dialog" &&
+        dialogActive &&
+        !busy &&
+        !listening &&
+        !jarvisSpeaking
+      ) {
+        startListening();
+      }
+    }, 600);
+  }
+
   function say(text) {
-    if (!("speechSynthesis" in window)) return;
+    if (!("speechSynthesis" in window)) {
+      jarvisSpeaking = false;
+      scheduleDialogResume();
+      return;
+    }
 
     try {
       speechSynthesis.cancel();
@@ -134,21 +157,34 @@
         utterance.voice = window.jarvisVoice;
       }
 
-      utterance.onend = () => {
-        if (mode === "dialog" && dialogActive && !busy) {
-          if (dialogResumeTimer) clearTimeout(dialogResumeTimer);
+      jarvisSpeaking = true;
 
-          dialogResumeTimer = setTimeout(() => {
-            if (mode === "dialog" && dialogActive && !busy && !listening) {
-              startListening();
-            }
-          }, 500);
+      utterance.onend = () => {
+        jarvisSpeaking = false;
+
+        if (mode === "dialog" && dialogActive) {
+          status("Готов продолжить разговор");
+          scheduleDialogResume();
+        } else {
+          status("Готов к команде");
+        }
+      };
+
+      utterance.onerror = error => {
+        console.warn("Ошибка озвучивания:", error);
+        jarvisSpeaking = false;
+
+        if (mode === "dialog" && dialogActive) {
+          status("Готов продолжить разговор");
+          scheduleDialogResume();
         }
       };
 
       speechSynthesis.speak(utterance);
     } catch (error) {
       console.error("Ошибка озвучивания:", error);
+      jarvisSpeaking = false;
+      scheduleDialogResume();
     }
   }
 
@@ -305,7 +341,6 @@
       return null;
     }
 
-    // Добавление цели.
     const addGoalMatch = normalized.match(/^(?:добавь|добавить|создай|запиши)\s+цель\s+(.+)$/i);
 
     if (addGoalMatch) {
@@ -313,7 +348,6 @@
       return result.message;
     }
 
-    // Добавление события или встречи.
     const eventCommand = normalized.match(/^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(событие|мероприятие|встречу|встреча)(?=\s|$)\s*(.*)$/i);
 
     if (eventCommand) {
@@ -469,7 +503,6 @@
       return { text: taskText, dueDate: null };
     }
 
-    // Свободные формулировки с явным намерением поставить задачу.
     const reminderMatch = normalized.match(
       /^напомни\s+(?:мне\s+)?(.+)$/i
     );
@@ -606,18 +639,41 @@
         "jarvis_previous_interaction_id"
       );
 
-      const response = await fetch(API_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          message,
-          ...(previousInteractionId
-            ? { previousInteractionId }
-            : {})
-        })
-      });
+      const controller = new AbortController();
+
+      requestTimeout = setTimeout(() => {
+        controller.abort();
+      }, 25000);
+
+      let response;
+
+      try {
+        response = await fetch(API_URL, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json"
+          },
+          body: JSON.stringify({
+            message,
+            ...(previousInteractionId
+              ? { previousInteractionId }
+              : {})
+          }),
+          signal: controller.signal
+        });
+      } catch (networkError) {
+        if (networkError.name === "AbortError") {
+          throw new Error(
+            "Сервер не ответил за 25 секунд. Проверь соединение и попробуй ещё раз."
+          );
+        }
+        throw networkError;
+      } finally {
+        if (requestTimeout) {
+          clearTimeout(requestTimeout);
+          requestTimeout = null;
+        }
+      }
 
       const data = await response.json();
 
@@ -658,6 +714,10 @@
 
     } finally {
       busy = false;
+
+      if (mode === "dialog" && dialogActive && !jarvisSpeaking) {
+        scheduleDialogResume();
+      }
     }
   }
 
@@ -741,6 +801,11 @@
               ? "Готов продолжить разговор"
               : "Готов к команде"
           );
+
+          if (mode === "dialog" && dialogActive && !submitted) {
+            scheduleDialogResume();
+          }
+
           return;
         }
 
@@ -758,6 +823,10 @@
 
         show("JARVIS", message);
         status("Ошибка распознавания");
+
+        if (mode === "dialog" && dialogActive) {
+          scheduleDialogResume();
+        }
       };
 
       recognition.onend = () => {
@@ -773,7 +842,13 @@
         }
 
         if ($("voiceStatus").textContent === "Слушаю тебя…") {
-          status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+          status(mode === "dialog" && dialogActive
+            ? "Готов продолжить разговор"
+            : "Готов к команде");
+        }
+
+        if (mode === "dialog" && dialogActive && !jarvisSpeaking && !busy) {
+          scheduleDialogResume();
         }
       };
 
@@ -794,6 +869,12 @@
   micButton.onclick = () => {
     if (listening && rec) {
       dialogActive = false;
+
+      if (dialogResumeTimer) {
+        clearTimeout(dialogResumeTimer);
+        dialogResumeTimer = null;
+      }
+
       rec.stop();
       status("Диалог остановлен");
     } else {
@@ -807,6 +888,11 @@
     button.onclick = () => {
       mode = button.dataset.mode;
       dialogActive = false;
+
+      if (dialogResumeTimer) {
+        clearTimeout(dialogResumeTimer);
+        dialogResumeTimer = null;
+      }
 
       if (listening && rec) {
         rec.stop();
