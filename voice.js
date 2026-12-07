@@ -156,42 +156,108 @@ function say(text) {
   }
 }
 
-  function handleTaskCommand(message) {
-    const text = message.trim();
+ async function handleTaskCommand(message) {
+  const text = message.trim();
+  const app = window.JARVIS_APP;
 
-    const addMatch = text.match(
-      /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
-    );
+  if (!app) return "Приложение JARVIS ещё не готово.";
 
-    if (addMatch) {
-      const result = window.JARVIS_APP?.addTask(addMatch[1]);
-      return result?.message || "Не удалось добавить задачу.";
-    }
+  // Добавление цели
+  const addGoalMatch = text.match(
+    /^(?:добавь|добавить|создай|запиши)\s+цель\s+(.+)$/i
+  );
 
-    if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(text)) {
-      const tasks = window.JARVIS_APP?.getTasks() || [];
-
-      if (!tasks.length) return "Пока задач нет.";
-
-      return "Твои задачи:\n" + tasks.map((task, i) =>
-        `${i + 1}. ${task.done ? "✓" : "○"} ${task.text}`
-      ).join("\n");
-    }
-
-    const doneMatch = text.match(
-      /^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i
-    );
-
-    if (doneMatch) {
-      const result = window.JARVIS_APP?.completeTask(doneMatch[1]);
-      return result?.message || "Не удалось найти такую задачу.";
-    }
-
-    return null;
+  if (addGoalMatch) {
+    const result = await app.addGoalConfirmed(addGoalMatch[1]);
+    return result.message;
   }
 
-  async function askJarvis(message) {
-    const taskReply = handleTaskCommand(message);
+  // Добавление события
+  const addEventMatch = text.match(
+    /^(?:добавь|добавить|создай|запиши)\s+событие\s+(.+?)\s+на\s+(\d{4}-\d{2}-\d{2})$/i
+  );
+
+  if (addEventMatch) {
+    const result = await app.addEventConfirmed(
+      addEventMatch[1],
+      addEventMatch[2]
+    );
+    return result.message;
+  }
+
+  // Добавление задачи
+  const addTaskMatch = text.match(
+    /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
+  );
+
+  if (addTaskMatch) {
+    const result = await app.addTaskConfirmed(addTaskMatch[1]);
+    return result.message;
+  }
+
+  // Показать задачи
+  if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(text)) {
+    const result = await app.getSnapshot();
+    if (!result.ok) return result.message;
+
+    const tasks = result.data.tasks;
+    if (!tasks.length) return "Пока задач нет.";
+
+    return "Твои задачи:\n" + tasks.map((task, i) =>
+      `${i + 1}. ${task.done ? "✓" : "○"} ${task.text}`
+    ).join("\n");
+  }
+
+  // Завершить задачу
+  const doneMatch = text.match(
+    /^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i
+  );
+
+  if (doneMatch) {
+    const result = await app.completeTaskConfirmed(doneMatch[1]);
+    return result.message;
+  }
+
+  // Показать цели
+  if (/^(?:покажи|список|мои)\s+(?:все\s+)?цели$/i.test(text)) {
+    const result = await app.getSnapshot();
+    if (!result.ok) return result.message;
+
+    const goals = result.data.goals;
+    if (!goals.length) return "Пока записанных целей нет.";
+
+    return "Твои цели:\n" + goals.map((goal, i) =>
+      `${i + 1}. ${goal.text}`
+    ).join("\n");
+  }
+
+  // Показать события
+  if (/^(?:покажи|список|мои)\s+(?:все\s+)?события$/i.test(text)) {
+    const result = await app.getSnapshot();
+    if (!result.ok) return result.message;
+
+    const events = result.data.events;
+    if (!events.length) return "Пока событий нет.";
+
+    return "Твои события:\n" + events.map((event, i) =>
+      `${i + 1}. ${event.date} — ${event.text}`
+    ).join("\n");
+  }
+
+  return null;
+}
+ async function askJarvis(message) {
+  if (busy) {
+    show("JARVIS", "Я ещё обрабатываю предыдущий запрос. Дай мне немного времени.");
+    status("Обрабатываю предыдущий запрос");
+    return;
+  }
+
+  busy = true;
+  status("JARVIS думает…");
+
+  try {
+    const taskReply = await handleTaskCommand(message);
 
     if (taskReply) {
       show("JARVIS", taskReply);
@@ -199,74 +265,64 @@ function say(text) {
       return;
     }
 
-    if (busy) {
-      show("JARVIS", "Я ещё обрабатываю предыдущий запрос. Дай мне немного времени.");
-      status("Обрабатываю предыдущий запрос");
-      return;
-    }
+    previousInteractionId = localStorage.getItem(
+      "jarvis_previous_interaction_id"
+    );
 
-    busy = true;
-    status("JARVIS думает…");
+    const response = await fetch(API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        message,
+        ...(previousInteractionId
+          ? { previousInteractionId }
+          : {})
+      })
+    });
 
-    try {
-      previousInteractionId = localStorage.getItem(
-        "jarvis_previous_interaction_id"
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(
+        data.details ||
+        data.message ||
+        data.error ||
+        ("Ошибка сервера: " + response.status)
       );
-
-      const response = await fetch(API_URL, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({
-          message,
-          ...(previousInteractionId
-            ? { previousInteractionId }
-            : {})
-        })
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.details ||
-          data.message ||
-          data.error ||
-          ("Ошибка сервера: " + response.status)
-        );
-      }
-
-      if (!data.reply || typeof data.reply !== "string") {
-        throw new Error("Сервер вернул пустой ответ. Проверь Worker.");
-      }
-
-      if (data.interactionId) {
-        previousInteractionId = data.interactionId;
-
-        localStorage.setItem(
-          "jarvis_previous_interaction_id",
-          data.interactionId
-        );
-      }
-
-      show("JARVIS", data.reply);
-      say(data.reply);
-
-    } catch (error) {
-      console.error("JARVIS API error:", error);
-
-      const errorText =
-        "Не удалось связаться с ИИ. " +
-        (error.message || "Проверь интернет и Worker.");
-
-      show("JARVIS", errorText);
-      status("Ошибка соединения");
-
-    } finally {
-      busy = false;
     }
+
+    if (!data.reply || typeof data.reply !== "string") {
+      throw new Error("Сервер вернул пустой ответ. Проверь Worker.");
+    }
+
+    if (data.interactionId) {
+      previousInteractionId = data.interactionId;
+
+      localStorage.setItem(
+        "jarvis_previous_interaction_id",
+        data.interactionId
+      );
+    }
+
+    show("JARVIS", data.reply);
+    say(data.reply);
+
+  } catch (error) {
+    console.error("JARVIS API error:", error);
+
+    const errorText =
+      "Не удалось выполнить запрос. " +
+      (error.message || "Проверь соединение.");
+
+    show("JARVIS", errorText);
+    say(errorText);
+
+  } finally {
+    busy = false;
   }
+}
 
   function startListening() {
     if (!SR) {
