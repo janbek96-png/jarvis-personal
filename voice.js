@@ -403,52 +403,55 @@
       return { text: taskText, dueDate: null };
     }
 
-    // Свободные формулировки с явным намерением поставить задачу.
-    // «Мне завтра нужно заехать...», «Нужно сегодня закончить...».
-    const reminderMatch = normalized.match(
-      /^напомни\s+(?:мне\s+)?(.+)$/i
-    );
+  // Свободные формулировки с явным намерением поставить задачу.
+const reminderMatch = normalized.match(
+  /^напомни\s+(?:мне\s+)?(.+)$/i
+);
 
-    let freeTaskText = null;
+let freeTask = null;
 
-    if (reminderMatch) {
-      const parsedReminder = extractTaskDueDate(reminderMatch[1]);
-      if (parsedReminder.dueDate) freeTaskText = parsedReminder.text;
-    } else {
-      const hasExplicitTaskIntent =
-        /^(?:мне\s+)?(?:сегодня|завтра|послезавтра)\s+(?:нужно|надо|необходимо)\s+/i.test(normalized) ||
-        /^(?:(?:нужно|надо|необходимо)\s+)(?:сегодня|завтра|послезавтра)\s+/i.test(normalized);
+if (reminderMatch) {
+  // Сохраняем сразу и название задачи, и найденную дату.
+  freeTask = extractTaskDueDate(reminderMatch[1]);
+} else {
+  const hasExplicitTaskIntent =
+    /^(?:мне\s+)?(?:сегодня|завтра|послезавтра)\s+(?:нужно|надо|необходимо)\s+/i.test(normalized) ||
+    /^(?:(?:нужно|надо|необходимо)\s+)(?:сегодня|завтра|послезавтра)\s+/i.test(normalized);
 
-      if (hasExplicitTaskIntent) {
-        freeTaskText = normalized
-          .replace(/^(?:мне\s+)?/i, "")
-          .replace(/^(?:нужно|надо|необходимо)\s+/i, "");
-      }
-    }
+  if (hasExplicitTaskIntent) {
+    let freeTaskText = normalized
+      .replace(/^(?:мне\s+)?/i, "")
+      .replace(/^(?:нужно|надо|необходимо)\s+/i, "");
 
-    if (/^на следующей неделе\s+/i.test(normalized)) {
-      return "На следующей неделе — это пока слишком широкий срок. Назови, пожалуйста, конкретный день: например, в понедельник или в пятницу.";
-    }
+    freeTask = extractTaskDueDate(freeTaskText);
+  }
+}
 
-    if (freeTaskText !== null) {
-      const parsedTask = extractTaskDueDate(freeTaskText);
-      const cleanedText = parsedTask.text
-        .replace(/^(?:нужно|надо|необходимо)\s+/i, "")
-        .replace(/^мне\s+/i, "")
-        .trim();
+if (/^на следующей неделе\s+/i.test(normalized)) {
+  return "На следующей неделе — это пока слишком широкий срок. Назови, пожалуйста, конкретный день: например, в понедельник или в пятницу.";
+}
 
-      if (!parsedTask.dueDate) {
-        return "Я поняла, что нужно создать задачу, но не смогла определить срок. Назови день или дату.";
-      }
+if (freeTask !== null) {
+  const cleanedText = freeTask.text
+    .replace(/^(?:нужно|надо|необходимо)\s+/i, "")
+    .replace(/^мне\s+/i, "")
+    .trim();
 
-      if (!cleanedText) {
-        return "Я распознала срок, но не поняла название задачи.";
-      }
+  if (!freeTask.dueDate) {
+    return "Я поняла, что нужно создать задачу, но не смогла определить срок. Назови день или дату.";
+  }
 
-      const result = await app.addTaskConfirmed(cleanedText, parsedTask.dueDate);
-      return result.message;
-    }
+  if (!cleanedText) {
+    return "Я распознала срок, но не поняла название задачи.";
+  }
 
+  const result = await app.addTaskConfirmed(
+    cleanedText,
+    freeTask.dueDate
+  );
+
+  return result.message;
+}
     // Добавление обычной задачи со сроком.
     const addTaskMatch = normalized.match(
       /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
