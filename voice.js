@@ -295,7 +295,6 @@ async function handleTaskCommand(message) {
  if (/(?:^|\s)событи[еяюе](?:\s|$)/i.test(normalized)) {
   return "Похоже, ты хочешь добавить событие. Укажи дату, например: 07 12 2026.";
 }
-  }
 
   // Добавление обычной задачи
   const addTaskMatch = text.match(
