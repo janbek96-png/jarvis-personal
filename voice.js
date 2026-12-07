@@ -1,4 +1,3 @@
-
 (() => {
   const $ = id => document.getElementById(id);
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -157,45 +156,29 @@
   }
 
   async function handleTaskCommand(message) {
-    const text = message.trim()
-      .replace(/^(?:эй\s+)?джарвис[\s,:.!?—-]*/i, "")
-      .trim();
-
+    const text = String(message || "").trim();
     const normalized = text
       .toLowerCase()
       .replace(/ё/g, "е")
       .replace(/[–—−]/g, "-")
-      .replace(/\s*-\s*/g, "-")
+      .replace(/\s*[-–—]\s*/g, "-")
+      .replace(/^\s*(?:джарвис|jarvis)[,\s:.-]*/i, "")
+      .replace(/\s+/g, " ")
       .trim();
 
     const app = window.JARVIS_APP;
-
     if (!app) return "Приложение JARVIS ещё не готово.";
 
-    function checkDate(year, month, day) {
-      if (
-        year < 1000 || year > 9999 ||
-        month < 1 || month > 12 ||
-        day < 1 || day > 31
-      ) {
-        return null;
-      }
-
+    function validDate(year, month, day) {
+      if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+      if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return null;
       const date = new Date(Date.UTC(year, month - 1, day));
-
-      if (
-        date.getUTCFullYear() !== year ||
-        date.getUTCMonth() !== month - 1 ||
-        date.getUTCDate() !== day
-      ) {
-        return null;
-      }
-
+      if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
       return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     }
 
     function parseEventDate(value) {
-      const source = value
+      const source = String(value || "")
         .toLowerCase()
         .replace(/ё/g, "е")
         .replace(/[–—−]/g, "-")
@@ -203,265 +186,151 @@
         .replace(/\s+/g, " ")
         .trim();
 
-      let match;
+      if (!source) return null;
 
-      // Формат ГГГГ-ММ-ДД
-      match = source.match(
-        /(?:^|\D)(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})(?!\d)/
-      );
+      let match = source.match(/(?:^|\D)(\d{4})\s*[-/. ]\s*(\d{1,2})\s*[-/. ]\s*(\d{1,2})(?!\d)/);
+      if (match) return validDate(Number(match[1]), Number(match[2]), Number(match[3]));
 
-      if (match) {
-        return checkDate(+match[1], +match[2], +match[3]);
-      }
+      // Числовые даты, в том числе результат iPhone: «11-е 12-е 2026-е».
+      match = source.match(/(?:^|\D)(\d{1,2})\s*-?\s*(?:е|го|ый|ое|ого)?\s*[\s./-]+\s*(\d{1,2})\s*-?\s*(?:е|го|ый|ое|ого)?\s*[\s./-]+\s*(\d{4})(?:\s*-?\s*(?:е|го|ый|ое|ого))?(?!\d)/);
+      if (match) return validDate(Number(match[3]), Number(match[2]), Number(match[1]));
 
-      // Форматы ДД.ММ.ГГГГ, ДД-ММ-ГГГГ, ДД ММ ГГГГ.
-      // Учитываем окончания, которые часто добавляет распознавание речи.
-      match = source.match(
-        /(?:^|\D)(\d{1,2})(?:-?(?:е|го|ый|ое|ого))?\s*[./ -]\s*(\d{1,2})(?:-?(?:е|го|ый|ое|ого))?\s*[./ -]\s*(\d{4})(?:-?(?:е|го|ый|ое|ого))?(?!\d)/
-      );
-
-      if (match) {
-        return checkDate(+match[3], +match[2], +match[1]);
-      }
-
-      // Цифры без разделителей: 10 12 2026.
-      match = source.match(
-        /(?:^|\D)(\d{1,2})\s+(\d{1,2})\s+(\d{4})(?!\d)/
-      );
-
-      if (match) {
-        return checkDate(+match[3], +match[2], +match[1]);
-      }
-
-      // Числа, распознанные голосом с окончаниями.
-      match = source.match(
-        /(?:^|\D)(\d{1,2})(?:-?(?:е|го|ый|ое|ого))?\s+(\d{1,2})(?:-?(?:е|го|ый|ое|ого))?\s+(\d{4})(?:-?(?:е|го|ый|ое|ого))?(?!\d)/
-      );
-
-      if (match) {
-        return checkDate(+match[3], +match[2], +match[1]);
-      }
-
-      // Числительные на русском языке.
-      const numbers = {
-        "первое": 1, "первого": 1, "первый": 1,
-        "второе": 2, "второго": 2, "второй": 2,
-        "третье": 3, "третьего": 3, "третий": 3,
-        "четвертое": 4, "четвертого": 4, "четвертый": 4,
-        "пятое": 5, "пятого": 5, "пятый": 5,
-        "шестое": 6, "шестого": 6, "шестой": 6,
-        "седьмое": 7, "седьмого": 7, "седьмой": 7,
-        "восьмое": 8, "восьмого": 8, "восьмой": 8,
-        "девятое": 9, "девятого": 9, "девятый": 9,
-        "десятое": 10, "десятого": 10, "десятый": 10,
-        "одиннадцатое": 11, "одиннадцатого": 11,
-        "двенадцатое": 12, "двенадцатого": 12,
-        "тринадцатое": 13, "тринадцатого": 13,
-        "четырнадцатое": 14, "четырнадцатого": 14,
-        "пятнадцатое": 15, "пятнадцатого": 15,
-        "шестнадцатое": 16, "шестнадцатого": 16,
-        "семнадцатое": 17, "семнадцатого": 17,
-        "восемнадцатое": 18, "восемнадцатого": 18,
-        "девятнадцатое": 19, "девятнадцатого": 19,
-        "двадцатое": 20, "двадцатого": 20,
-        "двадцать": 20,
-        "двадцать первое": 21,
-        "двадцать второе": 22,
-        "двадцать третье": 23,
-        "двадцать четвертое": 24,
-        "двадцать пятое": 25,
-        "двадцать шестое": 26,
-        "двадцать седьмое": 27,
-        "двадцать восьмое": 28,
-        "двадцать девятое": 29,
-        "тридцатое": 30, "тридцатого": 30,
-        "тридцать первое": 31
+      const numberWords = {
+        "первое":1,"первого":1,"первый":1,"один":1,"одного":1,
+        "второе":2,"второго":2,"второй":2,"два":2,"две":2,
+        "третье":3,"третьего":3,"третий":3,"три":3,
+        "четвертое":4,"четвертого":4,"четвертый":4,"четыре":4,
+        "пятое":5,"пятого":5,"пятый":5,"пять":5,
+        "шестое":6,"шестого":6,"шестой":6,"шесть":6,
+        "седьмое":7,"седьмого":7,"седьмой":7,"семь":7,
+        "восьмое":8,"восьмого":8,"восьмой":8,"восемь":8,
+        "девятое":9,"девятого":9,"девятый":9,"девять":9,
+        "десятое":10,"десятого":10,"десятый":10,"десять":10,
+        "одиннадцатое":11,"одиннадцатого":11,"одиннадцатый":11,"одиннадцать":11,
+        "двенадцатое":12,"двенадцатого":12,"двенадцатый":12,"двенадцать":12,
+        "тринадцатое":13,"тринадцатого":13,"тринадцать":13,
+        "четырнадцатое":14,"четырнадцатого":14,"четырнадцать":14,
+        "пятнадцатое":15,"пятнадцатого":15,"пятнадцать":15,
+        "шестнадцатое":16,"шестнадцатого":16,"шестнадцать":16,
+        "семнадцатое":17,"семнадцатого":17,"семнадцать":17,
+        "восемнадцатое":18,"восемнадцатого":18,"восемнадцать":18,
+        "девятнадцатое":19,"девятнадцатого":19,"девятнадцать":19,
+        "двадцатое":20,"двадцатого":20,"двадцать":20,
+        "тридцатое":30,"тридцатого":30,"тридцать":30,
+        "сороковое":40,"сорок":40
       };
 
       const months = {
-        "января": 1, "январь": 1,
-        "февраля": 2, "февраль": 2,
-        "марта": 3, "март": 3,
-        "апреля": 4, "апрель": 4,
-        "мая": 5, "май": 5,
-        "июня": 6, "июнь": 6,
-        "июля": 7, "июль": 7,
-        "августа": 8, "август": 8,
-        "сентября": 9, "сентябрь": 9,
-        "октября": 10, "октябрь": 10,
-        "ноября": 11, "ноябрь": 11,
-        "декабря": 12, "декабрь": 12
+        "января":1,"январь":1,"январе":1,
+        "февраля":2,"февраль":2,"феврале":2,
+        "марта":3,"март":3,"марте":3,
+        "апреля":4,"апрель":4,"апреле":4,
+        "мая":5,"май":5,
+        "июня":6,"июнь":6,"июне":6,
+        "июля":7,"июль":7,"июле":7,
+        "августа":8,"август":8,"августе":8,
+        "сентября":9,"сентябрь":9,"сентябре":9,
+        "октября":10,"октябрь":10,"октябре":10,
+        "ноября":11,"ноябрь":11,"ноябре":11,
+        "декабря":12,"декабрь":12,"декабре":12
       };
 
-      const wordValues = {
-        "ноль": 0,
-        "один": 1, "одна": 1, "два": 2, "две": 2,
-        "три": 3, "четыре": 4, "пять": 5,
-        "шесть": 6, "семь": 7, "восемь": 8,
-        "девять": 9, "десять": 10,
-        "одиннадцать": 11, "двенадцать": 12,
-        "тринадцать": 13, "четырнадцать": 14,
-        "пятнадцать": 15, "шестнадцать": 16,
-        "семнадцать": 17, "восемнадцать": 18,
-        "девятнадцать": 19,
-        "двадцать": 20, "тридцать": 30
-      };
+      // Формат «10 декабря 2026».
+      match = source.match(/(?:^|\s)(\d{1,2})\s+([а-я]+)\s+(\d{4})(?:\s*(?:года|год|г\.?))?/);
+      if (match && months[match[2]]) return validDate(Number(match[3]), months[match[2]], Number(match[1]));
 
-      function wordNumber(words) {
-        const phrase = words.trim();
-
-        if (numbers[phrase] !== undefined) return numbers[phrase];
-        if (wordValues[phrase] !== undefined) return wordValues[phrase];
-
-        const parts = phrase.split(/\s+/);
-
-        if (parts.length === 2) {
-          const first = wordValues[parts[0]];
-          const second = wordValues[parts[1]];
-
-          if (first !== undefined && second !== undefined) {
-            return first + second;
-          }
-        }
-
-        return null;
-      }
-
-      // Вариант: «десятое декабря две тысячи двадцать шестого года».
-      const monthWordPattern =
-        "(января|январь|февраля|февраль|марта|март|апреля|апрель|мая|май|июня|июнь|июля|июль|августа|август|сентября|сентябрь|октября|октябрь|ноября|ноябрь|декабря|декабрь)";
-
-      const dayWordPattern =
-        "(первое|первого|первый|второе|второго|второй|третье|третьего|третий|четвертое|четвертого|четвертый|пятое|пятого|пятый|шестое|шестого|шестой|седьмое|седьмого|седьмой|восьмое|восьмого|восьмой|девятое|девятого|девятый|десятое|десятого|десятый|одиннадцатое|одиннадцатого|двенадцатое|двенадцатого|тринадцатое|тринадцатого|четырнадцатое|четырнадцатого|пятнадцатое|пятнадцатого|шестнадцатое|шестнадцатого|семнадцатое|семнадцатого|восемнадцатое|восемнадцатого|девятнадцатое|девятнадцатого|двадцатое|двадцатого|двадцать первое|двадцать второе|двадцать третье|двадцать четвертое|двадцать пятое|двадцать шестое|двадцать седьмое|двадцать восьмое|двадцать девятое|тридцатое|тридцатого|тридцать первое)";
-
-      match = source.match(
-        new RegExp(
-          "\\b" + dayWordPattern + "\\s+" +
-          monthWordPattern +
-          "\\s+(?:две\\s+тысячи\\s+)?([а-я]+)(?:\\s+([а-я]+))?(?:\\s+года?)?\\b"
-        )
-      );
-
-      if (match) {
-        const day = wordNumber(match[1]);
-        const month = months[match[2]];
-        const yearWords = match[3] + (match[4] ? " " + match[4] : "");
-
-        let year = null;
-
-        const yearDigits = yearWords.match(/\d{4}/);
-        if (yearDigits) {
-          year = Number(yearDigits[0]);
-        } else {
-          const yearNumber = wordNumber(yearWords);
-          if (yearNumber !== null) year = 2000 + yearNumber;
-        }
-
-        if (day && month && year) {
-          return checkDate(year, month, day);
-        }
-      }
-
-      // Вариант: «десятое двенадцатое две тысячи двадцать шестого».
-      const yearMatch = source.match(
-        /две\s+тысячи\s+(двадцать|тридцать)\s+(первое|первого|второе|второго|третье|третьего|четвертое|четвертого|пятое|пятого|шестое|шестого|седьмое|седьмого|восьмое|восьмого|девятое|девятого|десятое|десятого)/
-      );
+      // Год словами: «две тысячи двадцать шестого года».
+      // Важно: в JavaScript \w не включает русские буквы.
+      const yearMatch = source.match(/две\s+тысячи\s+(двадцать|тридцать)\s+(перв[а-я]*|втор[а-я]*|треть[а-я]*|четверт[а-я]*|пят[а-я]*|шест[а-я]*|седьм[а-я]*|восьм[а-я]*|девят[а-я]*|десят[а-я]*)/);
 
       if (yearMatch) {
         const tens = yearMatch[1] === "двадцать" ? 20 : 30;
-        const yearUnit = numbers[yearMatch[2]];
-        const year = 2000 + tens + yearUnit;
+        const unitWord = yearMatch[2];
+        const unit = numberWords[unitWord];
+        const year = unit ? 2000 + tens + unit : null;
 
-        const beforeYear = source.slice(0, yearMatch.index).trim();
-        const parts = beforeYear.split(/\s+/);
+        const beforeYear = source
+          .slice(0, yearMatch.index)
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
 
-        if (parts.length >= 2) {
-          const day = wordNumber(parts[0]);
-          const month = wordNumber(parts[1]);
+        if (year && beforeYear.length >= 2) {
+          const dayToken = beforeYear[beforeYear.length - 2]
+            .replace(/-?(?:е|го|ый|ое|ого)$/i, "");
 
-          if (day !== null && month !== null) {
-            return checkDate(year, month, day);
-          }
+          const monthToken = beforeYear[beforeYear.length - 1];
+
+          const day =
+            numberWords[beforeYear[beforeYear.length - 2]] ||
+            numberWords[dayToken] ||
+            Number(dayToken);
+
+          const month = months[monthToken] || Number(monthToken);
+          const parsed = validDate(year, month, day);
+
+          if (parsed) return parsed;
         }
       }
 
-      // Вариант: «десятое двенадцатое 2026».
-      match = source.match(
-        /\b([а-я]+)\s+([а-я]+)\s+(\d{4})\b/
-      );
-
-      if (match) {
-        const day = wordNumber(match[1]);
-        const month = wordNumber(match[2]);
-
-        if (day !== null && month !== null) {
-          return checkDate(+match[3], month, day);
-        }
-      }
+      if (yearMatch) return null;
 
       return null;
     }
 
-    // Добавление цели
-    const addGoalMatch = text.match(
-      /^(?:добавь|добавить|создай|запиши)\s+цель\s+(.+)$/i
-    );
-
+    // Добавление цели.
+    const addGoalMatch = normalized.match(/^(?:добавь|добавить|создай|запиши)\s+цель\s+(.+)$/i);
     if (addGoalMatch) {
       const result = await app.addGoalConfirmed(addGoalMatch[1]);
       return result.message;
     }
 
-    // Добавление события
-    const eventIntent =
-      /^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(?:событие|встречу|встреча|мероприятие)(?=\s|$)/i.test(normalized);
+    // Снимаем обращение к помощнику; распознаём события и встречи.
+    const eventCommand = normalized.match(/^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(событие|мероприятие|встречу|встреча)\b\s*(.*)$/i);
+    if (eventCommand) {
+      const kind = eventCommand[1].toLowerCase();
+      let rest = eventCommand[2].trim();
 
-    if (eventIntent) {
-      const eventMatch = normalized.match(
-        /^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(?:событие|встречу|встреча|мероприятие)(?:\s+(.+?))?\s+на\s+(.+)$/i
-      );
-
-      if (!eventMatch) {
-        return "Я поняла, что ты хочешь добавить событие, но не нашла дату. Назови её, например: 10 12 2026.";
+      if (kind === "встречу" || kind === "встреча") {
+        rest = "встреча " + rest;
       }
 
-      const eventText = (eventMatch[1] || "").trim();
-      const eventDate = parseEventDate(eventMatch[2]);
+      const onIndex = rest.lastIndexOf(" на ");
+      let eventText = onIndex >= 0 ? rest.slice(0, onIndex).trim() : "";
+      let dateText = onIndex >= 0 ? rest.slice(onIndex + 4).trim() : rest;
 
-      if (!eventText) {
-        return "Дату я распознала. Теперь назови, пожалуйста, само событие, например: встреча с друзьями.";
-      }
+      const eventDate = parseEventDate(dateText);
 
       if (!eventDate) {
-        return "Я поняла, что это событие, но не смогла распознать дату. Попробуй сказать: десятое декабря две тысячи двадцать шестого года.";
+        return "Я поняла, что ты хочешь добавить событие, но не смогла распознать дату. Скажи, например: «10 декабря 2026 года».";
+      }
+
+      if (!eventText || eventText === "событие" || eventText === "мероприятие") {
+        return `Дату поняла: ${eventDate}. Как назвать событие? Например: «встреча с друзьями».`;
       }
 
       const result = await app.addEventConfirmed(eventText, eventDate);
       return result.message;
     }
 
-    // Не превращаем нераспознанное событие в задачу.
-    if (/(?:^|\s)событи[еяюе](?:\s|$)/i.test(normalized)) {
-      return "Похоже, ты хочешь добавить событие. Укажи его название и дату, например: добавь событие встреча с друзьями на десятое декабря две тысячи двадцать шестого года.";
+    // Не превращаем упоминание события в обычную задачу.
+    if (/(?:^|\s)(?:событи[еяюе]|мероприятие|встреч[аеиу])(?:\s|$)/i.test(normalized)) {
+      return "Похоже, ты хочешь добавить событие. Назови его и укажи дату, например: «встреча с друзьями на 10 декабря 2026 года».";
     }
 
-    // Добавление обычной задачи
-    const addTaskMatch = text.match(
-      /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
-    );
-
+    // Добавление обычной задачи.
+    const addTaskMatch = normalized.match(/^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i);
     if (addTaskMatch) {
       const result = await app.addTaskConfirmed(addTaskMatch[1]);
       return result.message;
     }
 
-    // Показать задачи
-    if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(text)) {
+    // Показать задачи.
+    if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(normalized)) {
       const result = await app.getSnapshot();
       if (!result.ok) return result.message;
 
       const tasks = result.data.tasks;
-
       if (!tasks.length) return "Пока задач нет.";
 
       return "Твои задачи:\n" + tasks.map((task, i) =>
@@ -469,23 +338,19 @@
       ).join("\n");
     }
 
-    // Завершить задачу
-    const doneMatch = text.match(
-      /^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i
-    );
-
+    // Завершить задачу.
+    const doneMatch = normalized.match(/^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i);
     if (doneMatch) {
       const result = await app.completeTaskConfirmed(doneMatch[1]);
       return result.message;
     }
 
-    // Показать цели
-    if (/^(?:покажи|список|мои)\s+(?:все\s+)?цели$/i.test(text)) {
+    // Показать цели.
+    if (/^(?:покажи|список|мои)\s+(?:все\s+)?цели$/i.test(normalized)) {
       const result = await app.getSnapshot();
       if (!result.ok) return result.message;
 
       const goals = result.data.goals;
-
       if (!goals.length) return "Пока записанных целей нет.";
 
       return "Твои цели:\n" + goals.map((goal, i) =>
@@ -493,13 +358,12 @@
       ).join("\n");
     }
 
-    // Показать события
-    if (/^(?:покажи|список|мои)\s+(?:все\s+)?события$/i.test(text)) {
+    // Показать события.
+    if (/^(?:покажи|список|мои)\s+(?:все\s+)?события$/i.test(normalized)) {
       const result = await app.getSnapshot();
       if (!result.ok) return result.message;
 
       const events = result.data.events;
-
       if (!events.length) return "Пока событий нет.";
 
       return "Твои события:\n" + events.map((event, i) =>
@@ -616,7 +480,7 @@
       recognition.lang = "ru-RU";
       recognition.interimResults = true;
       recognition.continuous = false;
-      recognition.maxAlternatives = 1;
+      recognition.maxAlternatives = 3;
 
       recognition.onstart = () => {
         listening = true;
