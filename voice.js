@@ -1,3 +1,4 @@
+
 (() => {
   const $ = id => document.getElementById(id);
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -35,12 +36,43 @@
     $("voiceStatus").dataset.state = state;
   }
 
-  function show(author, text) {
-    const history = $("chatHistory");
-    if (!history) return;
+  // Исправлено: используем реальный ID из index.html — voiceTranscript.
+  function show(author, text, updateCurrentUserMessage = false) {
+    const history = $("voiceTranscript");
+
+    if (!history) {
+      console.warn("Не найден элемент #voiceTranscript.");
+      return;
+    }
+
+    // Убираем первоначальную подсказку при первом сообщении.
+    if (!history.dataset.hasMessages) {
+      history.textContent = "";
+      history.dataset.hasMessages = "true";
+    }
+
+    // Обновляем промежуточное распознавание в одной строке.
+    const lastMessage = history.lastElementChild;
+
+    if (
+      updateCurrentUserMessage &&
+      lastMessage &&
+      lastMessage.classList.contains("message") &&
+      lastMessage.classList.contains("user")
+    ) {
+      const existingText = lastMessage.querySelector(".message-text");
+
+      if (existingText) {
+        existingText.textContent = text;
+        history.scrollTop = history.scrollHeight;
+        return;
+      }
+    }
 
     const message = document.createElement("div");
-    message.className = author === "Ты" ? "message user" : "message jarvis";
+    message.className = author === "Ты"
+      ? "message user"
+      : "message jarvis";
 
     const name = document.createElement("div");
     name.className = "message-author";
@@ -79,8 +111,9 @@
 
     if (russianVoices.length) {
       const preferred =
-        russianVoices.find(voice => /female|жен|ирина|алена|милена/i.test(voice.name)) ||
-        russianVoices[0];
+        russianVoices.find(voice =>
+          /female|жен|ирина|алена|милена/i.test(voice.name)
+        ) || russianVoices[0];
 
       window.jarvisVoice = preferred;
     }
@@ -136,8 +169,15 @@
     function validDate(year, month, day) {
       if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
       if (year < 1000 || year > 9999 || month < 1 || month > 12 || day < 1 || day > 31) return null;
+
       const date = new Date(Date.UTC(year, month - 1, day));
-      if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+
+      if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
+      ) return null;
+
       return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     }
 
@@ -153,11 +193,24 @@
       if (!source) return null;
 
       let match = source.match(/(?:^|\D)(\d{4})\s*[-/. ]\s*(\d{1,2})\s*[-/. ]\s*(\d{1,2})(?!\d)/);
-      if (match) return validDate(Number(match[1]), Number(match[2]), Number(match[3]));
 
-      // Числовые даты, в том числе результат iPhone: «11-е 12-е 2026-е».
+      if (match) {
+        return validDate(
+          Number(match[1]),
+          Number(match[2]),
+          Number(match[3])
+        );
+      }
+
       match = source.match(/(?:^|\D)(\d{1,2})\s*-?\s*(?:е|го|ый|ое|ого)?\s*[\s./-]+\s*(\d{1,2})\s*-?\s*(?:е|го|ый|ое|ого)?\s*[\s./-]+\s*(\d{4})(?:\s*-?\s*(?:е|го|ый|ое|ого))?(?!\d)/);
-      if (match) return validDate(Number(match[3]), Number(match[2]), Number(match[1]));
+
+      if (match) {
+        return validDate(
+          Number(match[3]),
+          Number(match[2]),
+          Number(match[1])
+        );
+      }
 
       const numberWords = {
         "первое":1,"первого":1,"первый":1,"один":1,"одного":1,
@@ -208,18 +261,21 @@
         "декабря":12,"декабрь":12,"декабре":12
       };
 
-      // Формат «10 декабря 2026».
       match = source.match(/(?:^|\s)(\d{1,2})\s+([а-я]+)\s+(\d{4})(?:\s*(?:года|год|г\.?))?/);
-      if (match && months[match[2]]) return validDate(Number(match[3]), months[match[2]], Number(match[1]));
 
-      // Год словами: «две тысячи двадцать шестого года».
-      // Важно: в JavaScript \w не включает русские буквы.
+      if (match && months[match[2]]) {
+        return validDate(
+          Number(match[3]),
+          months[match[2]],
+          Number(match[1])
+        );
+      }
+
       const yearMatch = source.match(/две\s+тысячи\s+(двадцать|тридцать)\s+(перв[а-я]*|втор[а-я]*|треть[а-я]*|четверт[а-я]*|пят[а-я]*|шест[а-я]*|седьм[а-я]*|восьм[а-я]*|девят[а-я]*|десят[а-я]*)/);
 
       if (yearMatch) {
         const tens = yearMatch[1] === "двадцать" ? 20 : 30;
-        const unitWord = yearMatch[2];
-        const unit = numberWords[unitWord];
+        const unit = numberWords[yearMatch[2]];
         const year = unit ? 2000 + tens + unit : null;
 
         const beforeYear = source
@@ -246,20 +302,20 @@
         }
       }
 
-      if (yearMatch) return null;
-
       return null;
     }
 
     // Добавление цели.
     const addGoalMatch = normalized.match(/^(?:добавь|добавить|создай|запиши)\s+цель\s+(.+)$/i);
+
     if (addGoalMatch) {
       const result = await app.addGoalConfirmed(addGoalMatch[1]);
       return result.message;
     }
 
-    // Снимаем обращение к помощнику; распознаём события и встречи.
+    // Добавление события или встречи.
     const eventCommand = normalized.match(/^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(событие|мероприятие|встречу|встреча)(?=\s|$)\s*(.*)$/i);
+
     if (eventCommand) {
       const kind = eventCommand[1].toLowerCase();
       let rest = eventCommand[2].trim();
@@ -286,12 +342,10 @@
       return result.message;
     }
 
-    // Не превращаем упоминание события в обычную задачу.
     if (/(?:^|\s)(?:событи[еяюе]|мероприятие|встреч[аеиу])(?:\s|$)/i.test(normalized)) {
       return "Похоже, ты хочешь добавить событие. Назови его и укажи дату, например: «встреча с друзьями на 10 декабря 2026 года».";
     }
 
-    // Разбираем срок задачи отдельно от её названия.
     function extractTaskDueDate(value) {
       let taskText = String(value || "").trim();
       if (!taskText) return { text: taskText, dueDate: null };
@@ -306,7 +360,6 @@
         return `${year}-${month}-${day}`;
       };
 
-      // Сегодня, завтра, послезавтра.
       const relative = taskText.match(
         /(^|[^а-я])(сегодня|завтра|послезавтра)(?=$|[^а-я])/i
       );
@@ -325,7 +378,6 @@
         return { text: taskText, dueDate: toISO(due) };
       }
 
-      // Числовая дата: 15.12, 15.12.2026, 15-12-2026.
       let match = taskText.match(
         /(^|[^0-9])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{4}))?($|[^0-9])/
       );
@@ -351,7 +403,6 @@
         }
       }
 
-      // День недели: «в пятницу», «в понедельник».
       const weekdayDueMap = {
         "воскресенье": 0, "воскресенья": 0,
         "понедельник": 1, "понедельника": 1,
@@ -371,18 +422,18 @@
         const due = new Date(today);
         let daysAhead = (targetDay - due.getDay() + 7) % 7;
 
-        // Если назван сегодняшний день недели, подразумеваем следующую неделю.
         if (daysAhead === 0) daysAhead = 7;
 
         due.setDate(due.getDate() + daysAhead);
+
         taskText = taskText.replace(taskWeekdayMatch[0], " ")
           .replace(/\s+/g, " ").trim();
 
         taskText = taskText.replace(/(?:^|\s)(?:на|к|до)\s*$/i, "").trim();
+
         return { text: taskText, dueDate: toISO(due) };
       }
 
-      // Дата словами: «15 декабря» или «пятнадцатого декабря 2026 года».
       const dayWords =
         "первое|первого|первый|второе|второго|второй|третье|третьего|третий|четвертое|четвертого|четвертый|пятое|пятого|пятый|шестое|шестого|шестой|седьмое|седьмого|седьмой|восьмое|восьмого|восьмой|девятое|девятого|девятый|десятое|десятого|десятый|одиннадцатое|одиннадцатого|двенадцатое|двенадцатого|тринадцатое|тринадцатого|четырнадцатое|четырнадцатого|пятнадцатое|пятнадцатого|шестнадцатое|шестнадцатого|семнадцатое|семнадцатого|восемнадцатое|восемнадцатого|девятнадцатое|девятнадцатого|двадцатое|двадцатого|двадцать|тридцатое|тридцатого|тридцать";
 
@@ -426,7 +477,6 @@
     let freeTask = null;
 
     if (reminderMatch) {
-      // Сохраняем сразу и название задачи, и найденную дату.
       freeTask = extractTaskDueDate(reminderMatch[1]);
     } else {
       const hasExplicitTaskIntent =
@@ -468,7 +518,6 @@
       return result.message;
     }
 
-    // Добавление обычной задачи со сроком.
     const addTaskMatch = normalized.match(
       /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
     );
@@ -488,7 +537,6 @@
       return result.message;
     }
 
-    // Показать задачи.
     if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(normalized)) {
       const result = await app.getSnapshot();
       if (!result.ok) return result.message;
@@ -501,14 +549,13 @@
       ).join("\n");
     }
 
-    // Завершить задачу.
     const doneMatch = normalized.match(/^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i);
+
     if (doneMatch) {
       const result = await app.completeTaskConfirmed(doneMatch[1]);
       return result.message;
     }
 
-    // Показать цели.
     if (/^(?:покажи|список|мои)\s+(?:все\s+)?цели$/i.test(normalized)) {
       const result = await app.getSnapshot();
       if (!result.ok) return result.message;
@@ -521,7 +568,6 @@
       ).join("\n");
     }
 
-    // Показать события.
     if (/^(?:покажи|список|мои)\s+(?:все\s+)?события$/i.test(normalized)) {
       const result = await app.getSnapshot();
       if (!result.ok) return result.message;
@@ -674,7 +720,7 @@
         ).trim();
 
         if (visibleText) {
-          show("Ты", visibleText);
+          show("Ты", visibleText, true);
         }
 
         if (receivedFinal && finalTranscript.trim() && !submitted) {
