@@ -17,43 +17,27 @@
 
   function status(text, state = "") {
     $("voiceStatus").textContent = text;
-    $("voiceOrb").classList.toggle("listening", state === "listen");
-    $("voiceOrb").classList.toggle("speaking", state === "speak");
-    $("micButton").classList.toggle("listening", state === "listen");
-    $("micButton").textContent = state === "listen"
-      ? "■ Остановить"
-      : "🎙 Начать говорить";
+    $("voiceStatus").dataset.state = state;
   }
 
-  function show(who, text) {
-    $("voiceTranscript").textContent = who + ": " + text;
-  }
+  function show(author, text) {
+    const history = $("chatHistory");
+    if (!history) return;
 
-  function loadVoices() {
-    if (!("speechSynthesis" in window)) return;
+    const message = document.createElement("div");
+    message.className = author === "Ты" ? "message user" : "message jarvis";
 
-    voices = speechSynthesis.getVoices();
+    const name = document.createElement("div");
+    name.className = "message-author";
+    name.textContent = author;
 
-    const select = $("voiceSelect");
-    if (!select) return;
+    const content = document.createElement("div");
+    content.className = "message-text";
+    content.textContent = text;
 
-    const old = select.value;
-
-    select.innerHTML =
-      '<option value="auto">Женский голос (автовыбор)</option>';
-
-    voices.forEach((voice, index) => {
-      if (voice.lang && voice.lang.toLowerCase().startsWith("ru")) {
-        const option = document.createElement("option");
-        option.value = String(index);
-        option.textContent = voice.name + " — " + voice.lang;
-        select.append(option);
-      }
-    });
-
-    if ([...select.options].some(option => option.value === old)) {
-      select.value = old;
-    }
+    message.append(name, content);
+    history.appendChild(message);
+    history.scrollTop = history.scrollHeight;
   }
 
   function unlockVoice() {
@@ -61,97 +45,62 @@
 
     try {
       speechSynthesis.cancel();
-      speechSynthesis.resume();
-
-      const unlock = new SpeechSynthesisUtterance(" ");
-      unlock.lang = "ru-RU";
-      unlock.volume = 0;
-      unlock.rate = 1;
-
-      speechSynthesis.speak(unlock);
+      const utterance = new SpeechSynthesisUtterance("");
+      utterance.volume = 0;
+      speechSynthesis.speak(utterance);
     } catch (error) {
-      console.error("Не удалось активировать голос:", error);
+      console.warn("Не удалось активировать голос:", error);
     }
   }
 
-  function continueDialog() {
-    if (mode !== "dialog" || !dialogActive) return;
+  function loadVoices() {
+    if (!("speechSynthesis" in window)) return;
 
-    if (dialogResumeTimer) {
-      clearTimeout(dialogResumeTimer);
+    voices = speechSynthesis.getVoices();
+
+    const russianVoices = voices.filter(voice =>
+      voice.lang && voice.lang.toLowerCase().startsWith("ru")
+    );
+
+    if (russianVoices.length) {
+      const preferred =
+        russianVoices.find(voice => /female|жен|ирина|алена|милена/i.test(voice.name)) ||
+        russianVoices[0];
+
+      window.jarvisVoice = preferred;
     }
-
-    status("Готов слушать…");
-
-    dialogResumeTimer = setTimeout(() => {
-      if (
-        mode === "dialog" &&
-        dialogActive &&
-        !listening &&
-        !busy &&
-        !rec
-      ) {
-        startListening();
-      }
-    }, 1000);
   }
 
   function say(text) {
-    if (!$("speakToggle").checked || !("speechSynthesis" in window)) {
-      status("Ответ готов");
-      continueDialog();
-      return;
-    }
+    if (!("speechSynthesis" in window)) return;
 
     try {
-      loadVoices();
-
       speechSynthesis.cancel();
-      speechSynthesis.resume();
 
       const utterance = new SpeechSynthesisUtterance(text);
       utterance.lang = "ru-RU";
+      utterance.rate = 1;
+      utterance.pitch = 1;
 
-      const russian = voices.filter(v =>
-        v.lang && v.lang.toLowerCase().startsWith("ru")
-      );
-
-      const selected = $("voiceSelect").value;
-
-      utterance.voice = selected === "auto"
-        ? (
-            russian.find(v =>
-              /female|woman|anna|alena|milena|katya|irina/i.test(v.name)
-            ) || russian[0] || null
-          )
-        : (voices[Number(selected)] || null);
-
-      utterance.rate = 0.96;
-      utterance.pitch = 1.05;
-
-      utterance.onstart = () => {
-        status("JARVIS отвечает…", "speak");
-      };
+      if (window.jarvisVoice) {
+        utterance.voice = window.jarvisVoice;
+      }
 
       utterance.onend = () => {
-        continueDialog();
-        if (mode !== "dialog" || !dialogActive) {
-          status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+        if (mode === "dialog" && dialogActive && !busy) {
+          if (dialogResumeTimer) clearTimeout(dialogResumeTimer);
+
+          dialogResumeTimer = setTimeout(() => {
+            if (mode === "dialog" && dialogActive && !busy && !listening) {
+              startListening();
+            }
+          }, 500);
         }
       };
 
-      utterance.onerror = event => {
-        console.error("Ошибка озвучивания:", event.error);
-        status("Не удалось озвучить ответ");
-        continueDialog();
-      };
-
       speechSynthesis.speak(utterance);
-
     } catch (error) {
-      console.error("Ошибка голосового движка:", error);
-      status("Ошибка озвучивания");
-      continueDialog();
+      console.error("Ошибка озвучивания:", error);
     }
   }
 
@@ -208,16 +157,25 @@
         "десятое":10,"десятого":10,"десятый":10,"десять":10,
         "одиннадцатое":11,"одиннадцатого":11,"одиннадцатый":11,"одиннадцать":11,
         "двенадцатое":12,"двенадцатого":12,"двенадцатый":12,"двенадцать":12,
-        "тринадцатое":13,"тринадцатого":13,"тринадцать":13,
-        "четырнадцатое":14,"четырнадцатого":14,"четырнадцать":14,
-        "пятнадцатое":15,"пятнадцатого":15,"пятнадцать":15,
-        "шестнадцатое":16,"шестнадцатого":16,"шестнадцать":16,
-        "семнадцатое":17,"семнадцатого":17,"семнадцать":17,
-        "восемнадцатое":18,"восемнадцатого":18,"восемнадцать":18,
-        "девятнадцатое":19,"девятнадцатого":19,"девятнадцать":19,
-        "двадцатое":20,"двадцатого":20,"двадцать":20,
-        "тридцатое":30,"тридцатого":30,"тридцать":30,
-        "сороковое":40,"сорок":40
+        "тринадцатое":13,"тринадцатого":13,"тринадцатый":13,"тринадцать":13,
+        "четырнадцатое":14,"четырнадцатого":14,"четырнадцатый":14,"четырнадцать":14,
+        "пятнадцатое":15,"пятнадцатого":15,"пятнадцатый":15,"пятнадцать":15,
+        "шестнадцатое":16,"шестнадцатого":16,"шестнадцатый":16,"шестнадцать":16,
+        "семнадцатое":17,"семнадцатого":17,"семнадцатый":17,"семнадцать":17,
+        "восемнадцатое":18,"восемнадцатого":18,"восемнадцатый":18,"восемнадцать":18,
+        "девятнадцатое":19,"девятнадцатого":19,"девятнадцатый":19,"девятнадцать":19,
+        "двадцатое":20,"двадцатого":20,"двадцатый":20,"двадцать":20,
+        "двадцать первое":21,"двадцать первого":21,
+        "двадцать второе":22,"двадцать второго":22,
+        "двадцать третье":23,"двадцать третьего":23,
+        "двадцать четвертое":24,"двадцать четвертого":24,
+        "двадцать пятое":25,"двадцать пятого":25,
+        "двадцать шестое":26,"двадцать шестого":26,
+        "двадцать седьмое":27,"двадцать седьмого":27,
+        "двадцать восьмое":28,"двадцать восьмого":28,
+        "двадцать девятое":29,"двадцать девятого":29,
+        "тридцатое":30,"тридцатого":30,"тридцатый":30,"тридцать":30,
+        "тридцать первое":31,"тридцать первого":31
       };
 
       const months = {
@@ -318,7 +276,7 @@
       return "Похоже, ты хочешь добавить событие. Назови его и укажи дату, например: «встреча с друзьями на 10 декабря 2026 года».";
     }
 
-     // Разбираем срок задачи отдельно от её названия.
+    // Разбираем срок задачи отдельно от её названия.
     function extractTaskDueDate(value) {
       let taskText = String(value || "").trim();
       if (!taskText) return { text: taskText, dueDate: null };
@@ -347,7 +305,7 @@
         taskText = taskText.replace(relative[0], " ")
           .replace(/\s+/g, " ").trim();
 
-        taskText = taskText.replace(/\b(?:на|к|до)\s*$/i, "").trim();
+        taskText = taskText.replace(/(?:^|\s)(?:на|к|до)\s*$/i, "").trim();
 
         return { text: taskText, dueDate: toISO(due) };
       }
@@ -372,10 +330,41 @@
           taskText = taskText.replace(match[0], " ")
             .replace(/\s+/g, " ").trim();
 
-          taskText = taskText.replace(/\b(?:на|к|до)\s*$/i, "").trim();
+          taskText = taskText.replace(/(?:^|\s)(?:на|к|до)\s*$/i, "").trim();
 
           return { text: taskText, dueDate };
         }
+      }
+
+      // День недели: «в пятницу», «в понедельник».
+      const weekdayDueMap = {
+        "воскресенье": 0, "воскресенья": 0,
+        "понедельник": 1, "понедельника": 1,
+        "вторник": 2, "вторника": 2,
+        "среду": 3, "среда": 3, "среды": 3,
+        "четверг": 4, "четверга": 4,
+        "пятницу": 5, "пятница": 5, "пятницы": 5,
+        "субботу": 6, "суббота": 6, "субботы": 6
+      };
+
+      const taskWeekdayMatch = taskText.match(
+        /(?:^|[^а-я])(?:в|на)\s+(понедельник(?:а)?|вторник(?:а)?|среду|среда|среды|четверг(?:а)?|пятницу|пятница|пятницы|субботу|суббота|субботы|воскресенье|воскресенья)(?=$|[^а-я])/i
+      );
+
+      if (taskWeekdayMatch) {
+        const targetDay = weekdayDueMap[taskWeekdayMatch[1].toLowerCase()];
+        const due = new Date(today);
+        let daysAhead = (targetDay - due.getDay() + 7) % 7;
+
+        // Если назван сегодняшний день недели, подразумеваем следующую неделю.
+        if (daysAhead === 0) daysAhead = 7;
+
+        due.setDate(due.getDate() + daysAhead);
+        taskText = taskText.replace(taskWeekdayMatch[0], " ")
+          .replace(/\s+/g, " ").trim();
+
+        taskText = taskText.replace(/(?:^|\s)(?:на|к|до)\s*$/i, "").trim();
+        return { text: taskText, dueDate: toISO(due) };
       }
 
       // Дата словами: «15 декабря» или «пятнадцатого декабря 2026 года».
@@ -405,13 +394,59 @@
           taskText = taskText.replace(match[0], " ")
             .replace(/\s+/g, " ").trim();
 
-          taskText = taskText.replace(/\b(?:на|к|до)\s*$/i, "").trim();
+          taskText = taskText.replace(/(?:^|\s)(?:на|к|до)\s*$/i, "").trim();
 
           return { text: taskText, dueDate };
         }
       }
 
       return { text: taskText, dueDate: null };
+    }
+
+    // Свободные формулировки с явным намерением поставить задачу.
+    // «Мне завтра нужно заехать...», «Нужно сегодня закончить...».
+    const reminderMatch = normalized.match(
+      /^напомни\s+(?:мне\s+)?(.+)$/i
+    );
+
+    let freeTaskText = null;
+
+    if (reminderMatch) {
+      const parsedReminder = extractTaskDueDate(reminderMatch[1]);
+      if (parsedReminder.dueDate) freeTaskText = parsedReminder.text;
+    } else {
+      const hasExplicitTaskIntent =
+        /^(?:мне\s+)?(?:сегодня|завтра|послезавтра)\s+(?:нужно|надо|необходимо)\s+/i.test(normalized) ||
+        /^(?:(?:нужно|надо|необходимо)\s+)(?:сегодня|завтра|послезавтра)\s+/i.test(normalized);
+
+      if (hasExplicitTaskIntent) {
+        freeTaskText = normalized
+          .replace(/^(?:мне\s+)?/i, "")
+          .replace(/^(?:нужно|надо|необходимо)\s+/i, "");
+      }
+    }
+
+    if (/^на следующей неделе\s+/i.test(normalized)) {
+      return "На следующей неделе — это пока слишком широкий срок. Назови, пожалуйста, конкретный день: например, в понедельник или в пятницу.";
+    }
+
+    if (freeTaskText !== null) {
+      const parsedTask = extractTaskDueDate(freeTaskText);
+      const cleanedText = parsedTask.text
+        .replace(/^(?:нужно|надо|необходимо)\s+/i, "")
+        .replace(/^мне\s+/i, "")
+        .trim();
+
+      if (!parsedTask.dueDate) {
+        return "Я поняла, что нужно создать задачу, но не смогла определить срок. Назови день или дату.";
+      }
+
+      if (!cleanedText) {
+        return "Я распознала срок, но не поняла название задачи.";
+      }
+
+      const result = await app.addTaskConfirmed(cleanedText, parsedTask.dueDate);
+      return result.message;
     }
 
     // Добавление обычной задачи со сроком.
