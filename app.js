@@ -1,4 +1,3 @@
-
 const $ = id => document.getElementById(id);
 
 const SUPABASE_URL = "https://tlhgppsopqdpbhavskfv.supabase.co";
@@ -532,7 +531,72 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 // ГОЛОСОВОЙ API JARVIS
 // ========================================
 
+// Совместимость со старой версией voice.js сохраняется.
+// Новые методы с суффиксом Confirmed возвращают результат только
+// после подтверждения операции со стороны Supabase.
+
+async function refreshAssistantData() {
+  if (!currentUser) {
+    throw new Error("Сначала войди в аккаунт JARVIS.");
+  }
+
+  const [taskResult, goalResult, eventResult] = await Promise.all([
+    supabaseClient.from("tasks")
+      .select("id, text, done")
+      .order("created_at", { ascending: true }),
+
+    supabaseClient.from("goals")
+      .select("id, text")
+      .order("created_at", { ascending: true }),
+
+    supabaseClient.from("events")
+      .select("id, text, date")
+      .order("date", { ascending: true })
+  ]);
+
+  const error = taskResult.error || goalResult.error || eventResult.error;
+  if (error) throw error;
+
+  tasks = (taskResult.data || []).map(item => ({
+    id: item.id,
+    text: item.text,
+    done: item.done
+  }));
+
+  goals = (goalResult.data || []).map(item => ({
+    id: item.id,
+    text: item.text
+  }));
+
+  events = (eventResult.data || []).map(item => ({
+    id: item.id,
+    text: item.text,
+    date: item.date
+  }));
+
+  renderTasks();
+  renderGoals();
+  renderEvents();
+
+  return {
+    tasks: tasks.map(item => ({ ...item })),
+    goals: goals.map(item => ({ ...item })),
+    events: events.map(item => ({ ...item }))
+  };
+}
+
+function assistantError(error) {
+  console.error("JARVIS assistant action:", error);
+
+  return {
+    ok: false,
+    message: error?.message || "Не удалось выполнить действие в облаке."
+  };
+}
+
 window.JARVIS_APP = {
+  // Старый интерфейс оставлен для совместимости с текущим voice.js.
+
   getTasks() {
     return tasks.map(task => ({
       text: task.text,
@@ -628,6 +692,345 @@ window.JARVIS_APP = {
       ok: true,
       message: "Задача выполнена: " + task.text
     };
+  },
+
+  // Новый API с подтверждением результата от Supabase.
+
+  async getSnapshot() {
+    try {
+      const data = await refreshAssistantData();
+      return { ok: true, data };
+    } catch (error) {
+      return assistantError(error);
+    }
+  },
+
+  async addTaskConfirmed(text) {
+    text = String(text || "").trim();
+
+    if (!text || text.length > 120) {
+      return {
+        ok: false,
+        message: "Название задачи должно содержать от 1 до 120 символов."
+      };
+    }
+
+    if (!currentUser) {
+      return {
+        ok: false,
+        message: "Сначала войди в аккаунт JARVIS."
+      };
+    }
+
+    try {
+      const { data, error } = await supabaseClient
+        .from("tasks")
+        .insert({ text, done: false })
+        .select("id, text, done")
+        .single();
+
+      if (error) throw error;
+
+      tasks.push({
+        id: data.id,
+        text: data.text,
+        done: data.done
+      });
+
+      renderTasks();
+
+      return {
+        ok: true,
+        message: "Задача добавлена и сохранена.",
+        data: { ...data }
+      };
+    } catch (error) {
+      return assistantError(error);
+    }
+  },
+
+  async completeTaskConfirmed(searchText) {
+    const query = String(searchText || "")
+      .trim()
+      .toLocaleLowerCase("ru-RU");
+
+    if (!query) {
+      return {
+        ok: false,
+        message: "Укажи название задачи."
+      };
+    }
+
+    if (!currentUser) {
+      return {
+        ok: false,
+        message: "Сначала войди в аккаунт JARVIS."
+      };
+    }
+
+    try {
+      await refreshAssistantData();
+
+      const matches = tasks.filter(item =>
+        !item.done &&
+        item.text.toLocaleLowerCase("ru-RU").includes(query)
+      );
+
+      if (matches.length === 0) {
+        return {
+          ok: false,
+          message: "Не нашла такую невыполненную задачу."
+        };
+      }
+
+      if (matches.length > 1) {
+        return {
+          ok: false,
+          message: "Нашла несколько похожих задач. Уточни название."
+        };
+      }
+
+      const task = matches[0];
+
+      const { data, error } = await supabaseClient
+        .from("tasks")
+        .update({ done: true })
+        .eq("id", task.id)
+        .select("id, text, done")
+        .single();
+
+      if (error) throw error;
+
+      task.done = data.done;
+      renderTasks();
+
+      return {
+        ok: true,
+        message: "Задача выполнена и сохранена.",
+        data: { ...data }
+      };
+    } catch (error) {
+      return assistantError(error);
+    }
+  },
+
+  // Добавление цели с подтверждением Supabase
+
+  async addGoalConfirmed(text) {
+    text = String(text || "").trim();
+
+    if (!text || text.length > 240) {
+      return {
+        ok: false,
+        message: "Название цели должно содержать от 1 до 240 символов."
+      };
+    }
+
+    if (!currentUser) {
+      return {
+        ok: false,
+        message: "Сначала войди в аккаунт JARVIS."
+      };
+    }
+
+    try {
+      const { data, error } = await supabaseClient
+        .from("goals")
+        .insert({ text })
+        .select("id, text")
+        .single();
+
+      if (error) throw error;
+
+      goals.push({ id: data.id, text: data.text });
+      renderGoals();
+
+      return {
+        ok: true,
+        message: "Цель сохранена.",
+        data: { ...data }
+      };
+    } catch (error) {
+      return assistantError(error);
+    }
+  },
+
+  // Добавление события с подтверждением Supabase
+
+  async addEventConfirmed(text, date) {
+    text = String(text || "").trim();
+    date = String(date || "").trim();
+
+    if (!text || text.length > 240) {
+      return {
+        ok: false,
+        message: "Название события должно содержать от 1 до 240 символов."
+      };
+    }
+
+    const dateMatch = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+    if (!dateMatch) {
+      return {
+        ok: false,
+        message: "Укажи корректную дату в формате ГГГГ-ММ-ДД."
+      };
+    }
+
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
+
+    const isLeapYear =
+      year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+
+    const daysInMonth = [
+      31,
+      isLeapYear ? 29 : 28,
+      31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+    ];
+
+    if (
+      year < 1 ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > daysInMonth[month - 1]
+    ) {
+      return {
+        ok: false,
+        message: "Такой даты в календаре нет. Проверь дату и повтори."
+      };
+    }
+
+    if (!currentUser) {
+      return {
+        ok: false,
+        message: "Сначала войди в аккаунт JARVIS."
+      };
+    }
+
+    try {
+      const { data, error } = await supabaseClient
+        .from("events")
+        .insert({ text, date })
+        .select("id, text, date")
+        .single();
+
+      if (error) throw error;
+
+      events.push({
+        id: data.id,
+        text: data.text,
+        date: data.date
+      });
+
+      renderEvents();
+
+      return {
+        ok: true,
+        message: "Событие сохранено.",
+        data: { ...data }
+      };
+    } catch (error) {
+      return assistantError(error);
+    }
+  },
+
+  // Удаление задачи
+
+  async deleteTaskConfirmed(id) {
+    if (!currentUser) {
+      return { ok: false, message: "Сначала войди в аккаунт JARVIS." };
+    }
+
+    try {
+      const { data, error } = await supabaseClient
+        .from("tasks")
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) {
+        return {
+          ok: false,
+          message: "Задача не найдена или нет доступа к её удалению."
+        };
+      }
+
+      tasks = tasks.filter(item => String(item.id) !== String(id));
+      renderTasks();
+
+      return { ok: true, message: "Задача удалена." };
+    } catch (error) {
+      return assistantError(error);
+    }
+  },
+
+  // Удаление цели
+
+  async deleteGoalConfirmed(id) {
+    if (!currentUser) {
+      return { ok: false, message: "Сначала войди в аккаунт JARVIS." };
+    }
+
+    try {
+      const { data, error } = await supabaseClient
+        .from("goals")
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) {
+        return {
+          ok: false,
+          message: "Цель не найдена или нет доступа к её удалению."
+        };
+      }
+
+      goals = goals.filter(item => String(item.id) !== String(id));
+      renderGoals();
+
+      return { ok: true, message: "Цель удалена." };
+    } catch (error) {
+      return assistantError(error);
+    }
+  },
+
+  // Удаление события
+
+  async deleteEventConfirmed(id) {
+    if (!currentUser) {
+      return { ok: false, message: "Сначала войди в аккаунт JARVIS." };
+    }
+
+    try {
+      const { data, error } = await supabaseClient
+        .from("events")
+        .delete()
+        .eq("id", id)
+        .select("id")
+        .maybeSingle();
+
+      if (error) throw error;
+      if (!data) {
+        return {
+          ok: false,
+          message: "Событие не найдено или нет доступа к его удалению."
+        };
+      }
+
+      events = events.filter(item => String(item.id) !== String(id));
+      renderEvents();
+
+      return { ok: true, message: "Событие удалено." };
+    } catch (error) {
+      return assistantError(error);
+    }
   }
 };
 
