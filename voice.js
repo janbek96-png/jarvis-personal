@@ -286,7 +286,7 @@
     }
 
     // Снимаем обращение к помощнику; распознаём события и встречи.
-    const eventCommand = normalized.match(/^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(событие|мероприятие|встречу|встреча)\b\s*(.*)$/i);
+    const eventCommand = normalized.match(/^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(событие|мероприятие|встречу|встреча)(?=\s|$)\s*(.*)$/i);
     if (eventCommand) {
       const kind = eventCommand[1].toLowerCase();
       let rest = eventCommand[2].trim();
