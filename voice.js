@@ -318,10 +318,119 @@
       return "Похоже, ты хочешь добавить событие. Назови его и укажи дату, например: «встреча с друзьями на 10 декабря 2026 года».";
     }
 
-    // Добавление обычной задачи.
-    const addTaskMatch = normalized.match(/^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i);
+     // Разбираем срок задачи отдельно от её названия.
+    function extractTaskDueDate(value) {
+      let taskText = String(value || "").trim();
+      if (!taskText) return { text: taskText, dueDate: null };
+
+      const today = new Date();
+      today.setHours(12, 0, 0, 0);
+
+      const toISO = date => {
+        const year = date.getFullYear();
+        const month = String(date.getMonth() + 1).padStart(2, "0");
+        const day = String(date.getDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+      };
+
+      // Сегодня, завтра, послезавтра.
+      const relative = taskText.match(
+        /(^|[^а-я])(сегодня|завтра|послезавтра)(?=$|[^а-я])/i
+      );
+
+      if (relative) {
+        const due = new Date(today);
+
+        if (relative[2] === "завтра") due.setDate(due.getDate() + 1);
+        if (relative[2] === "послезавтра") due.setDate(due.getDate() + 2);
+
+        taskText = taskText.replace(relative[0], " ")
+          .replace(/\s+/g, " ").trim();
+
+        taskText = taskText.replace(/\b(?:на|к|до)\s*$/i, "").trim();
+
+        return { text: taskText, dueDate: toISO(due) };
+      }
+
+      // Числовая дата: 15.12, 15.12.2026, 15-12-2026.
+      let match = taskText.match(
+        /(^|[^0-9])(\d{1,2})[./-](\d{1,2})(?:[./-](\d{4}))?($|[^0-9])/
+      );
+
+      if (match) {
+        const year = match[4]
+          ? Number(match[4])
+          : today.getFullYear();
+
+        const dueDate = validDate(
+          year,
+          Number(match[3]),
+          Number(match[2])
+        );
+
+        if (dueDate) {
+          taskText = taskText.replace(match[0], " ")
+            .replace(/\s+/g, " ").trim();
+
+          taskText = taskText.replace(/\b(?:на|к|до)\s*$/i, "").trim();
+
+          return { text: taskText, dueDate };
+        }
+      }
+
+      // Дата словами: «15 декабря» или «пятнадцатого декабря 2026 года».
+      const dayWords =
+        "первое|первого|первый|второе|второго|второй|третье|третьего|третий|четвертое|четвертого|четвертый|пятое|пятого|пятый|шестое|шестого|шестой|седьмое|седьмого|седьмой|восьмое|восьмого|восьмой|девятое|девятого|девятый|десятое|десятого|десятый|одиннадцатое|одиннадцатого|двенадцатое|двенадцатого|тринадцатое|тринадцатого|четырнадцатое|четырнадцатого|пятнадцатое|пятнадцатого|шестнадцатое|шестнадцатого|семнадцатое|семнадцатого|восемнадцатое|восемнадцатого|девятнадцатое|девятнадцатого|двадцатое|двадцатого|двадцать|тридцатое|тридцатого|тридцать";
+
+      const monthWords =
+        "января|январь|январе|февраля|февраль|феврале|марта|март|марте|апреля|апрель|апреле|мая|май|июня|июнь|июне|июля|июль|июле|августа|август|августе|сентября|сентябрь|сентябре|октября|октябрь|октябре|ноября|ноябрь|ноябре|декабря|декабрь|декабре";
+
+      match = taskText.match(
+        new RegExp(
+          "(^|[^а-я0-9])((?:\\d{1,2})|(?:" + dayWords +
+          "))\\s+(" + monthWords +
+          ")(?:\\s+(\\d{4})(?:\\s*(?:года|год))?)?(?=$|[^а-я])",
+          "i"
+        )
+      );
+
+      if (match) {
+        const dateText =
+          match[2] + " " + match[3] + " " +
+          (match[4] || today.getFullYear());
+
+        const dueDate = parseEventDate(dateText);
+
+        if (dueDate) {
+          taskText = taskText.replace(match[0], " ")
+            .replace(/\s+/g, " ").trim();
+
+          taskText = taskText.replace(/\b(?:на|к|до)\s*$/i, "").trim();
+
+          return { text: taskText, dueDate };
+        }
+      }
+
+      return { text: taskText, dueDate: null };
+    }
+
+    // Добавление обычной задачи со сроком.
+    const addTaskMatch = normalized.match(
+      /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
+    );
+
     if (addTaskMatch) {
-      const result = await app.addTaskConfirmed(addTaskMatch[1]);
+      const parsedTask = extractTaskDueDate(addTaskMatch[1]);
+
+      if (!parsedTask.text) {
+        return "Я распознала срок, но не поняла название задачи.";
+      }
+
+      const result = await app.addTaskConfirmed(
+        parsedTask.text,
+        parsedTask.dueDate
+      );
+
       return result.message;
     }
 
