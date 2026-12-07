@@ -15,6 +15,21 @@
     "jarvis_previous_interaction_id"
   );
 
+  const micButton = $("micButton");
+  const idleMicButtonHTML = micButton
+    ? micButton.innerHTML
+    : "🎙️ Начать говорить";
+
+  function setMicListening(active) {
+    if (!micButton) return;
+
+    micButton.classList.toggle("is-listening", active);
+    micButton.setAttribute("aria-pressed", active ? "true" : "false");
+    micButton.innerHTML = active
+      ? "🔴 Слушаю тебя…"
+      : idleMicButtonHTML;
+  }
+
   function status(text, state = "") {
     $("voiceStatus").textContent = text;
     $("voiceStatus").dataset.state = state;
@@ -403,55 +418,56 @@
       return { text: taskText, dueDate: null };
     }
 
-  // Свободные формулировки с явным намерением поставить задачу.
-const reminderMatch = normalized.match(
-  /^напомни\s+(?:мне\s+)?(.+)$/i
-);
+    // Свободные формулировки с явным намерением поставить задачу.
+    const reminderMatch = normalized.match(
+      /^напомни\s+(?:мне\s+)?(.+)$/i
+    );
 
-let freeTask = null;
+    let freeTask = null;
 
-if (reminderMatch) {
-  // Сохраняем сразу и название задачи, и найденную дату.
-  freeTask = extractTaskDueDate(reminderMatch[1]);
-} else {
-  const hasExplicitTaskIntent =
-    /^(?:мне\s+)?(?:сегодня|завтра|послезавтра)\s+(?:нужно|надо|необходимо)\s+/i.test(normalized) ||
-    /^(?:(?:нужно|надо|необходимо)\s+)(?:сегодня|завтра|послезавтра)\s+/i.test(normalized);
+    if (reminderMatch) {
+      // Сохраняем сразу и название задачи, и найденную дату.
+      freeTask = extractTaskDueDate(reminderMatch[1]);
+    } else {
+      const hasExplicitTaskIntent =
+        /^(?:мне\s+)?(?:сегодня|завтра|послезавтра)\s+(?:нужно|надо|необходимо)\s+/i.test(normalized) ||
+        /^(?:(?:нужно|надо|необходимо)\s+)(?:сегодня|завтра|послезавтра)\s+/i.test(normalized);
 
-  if (hasExplicitTaskIntent) {
-    let freeTaskText = normalized
-      .replace(/^(?:мне\s+)?/i, "")
-      .replace(/^(?:нужно|надо|необходимо)\s+/i, "");
+      if (hasExplicitTaskIntent) {
+        let freeTaskText = normalized
+          .replace(/^(?:мне\s+)?/i, "")
+          .replace(/^(?:нужно|надо|необходимо)\s+/i, "");
 
-    freeTask = extractTaskDueDate(freeTaskText);
-  }
-}
+        freeTask = extractTaskDueDate(freeTaskText);
+      }
+    }
 
-if (/^на следующей неделе\s+/i.test(normalized)) {
-  return "На следующей неделе — это пока слишком широкий срок. Назови, пожалуйста, конкретный день: например, в понедельник или в пятницу.";
-}
+    if (/^на следующей неделе\s+/i.test(normalized)) {
+      return "На следующей неделе — это пока слишком широкий срок. Назови, пожалуйста, конкретный день: например, в понедельник или в пятницу.";
+    }
 
-if (freeTask !== null) {
-  const cleanedText = freeTask.text
-    .replace(/^(?:нужно|надо|необходимо)\s+/i, "")
-    .replace(/^мне\s+/i, "")
-    .trim();
+    if (freeTask !== null) {
+      const cleanedText = freeTask.text
+        .replace(/^(?:нужно|надо|необходимо)\s+/i, "")
+        .replace(/^мне\s+/i, "")
+        .trim();
 
-  if (!freeTask.dueDate) {
-    return "Я поняла, что нужно создать задачу, но не смогла определить срок. Назови день или дату.";
-  }
+      if (!freeTask.dueDate) {
+        return "Я поняла, что нужно создать задачу, но не смогла определить срок. Назови день или дату.";
+      }
 
-  if (!cleanedText) {
-    return "Я распознала срок, но не поняла название задачи.";
-  }
+      if (!cleanedText) {
+        return "Я распознала срок, но не поняла название задачи.";
+      }
 
-  const result = await app.addTaskConfirmed(
-    cleanedText,
-    freeTask.dueDate
-  );
+      const result = await app.addTaskConfirmed(
+        cleanedText,
+        freeTask.dueDate
+      );
 
-  return result.message;
-}
+      return result.message;
+    }
+
     // Добавление обычной задачи со сроком.
     const addTaskMatch = normalized.match(
       /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
@@ -631,6 +647,7 @@ if (freeTask !== null) {
 
       recognition.onstart = () => {
         listening = true;
+        setMicListening(true);
         status("Слушаю тебя…", "listen");
       };
 
@@ -668,6 +685,7 @@ if (freeTask !== null) {
 
       recognition.onerror = event => {
         listening = false;
+        setMicListening(false);
 
         if (rec === recognition) rec = null;
 
@@ -698,6 +716,7 @@ if (freeTask !== null) {
 
       recognition.onend = () => {
         listening = false;
+        setMicListening(false);
 
         if (rec === recognition) rec = null;
 
@@ -716,6 +735,7 @@ if (freeTask !== null) {
 
     } catch (error) {
       listening = false;
+      setMicListening(false);
       rec = null;
 
       console.error("Ошибка запуска микрофона:", error);
@@ -725,7 +745,7 @@ if (freeTask !== null) {
     }
   }
 
-  $("micButton").onclick = () => {
+  micButton.onclick = () => {
     if (listening && rec) {
       dialogActive = false;
       rec.stop();
