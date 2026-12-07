@@ -82,7 +82,8 @@ async function loadCloudData() {
   tasks = (taskResult.data || []).map(t => ({
     id: t.id,
     text: t.text,
-    done: t.done
+    done: t.done,
+    due_date: t.due_date || null
   }));
 
   goals = (goalResult.data || []).map(g => ({
@@ -172,6 +173,26 @@ supabaseClient.auth.onAuthStateChange((event, session) => {
 // ЗАДАЧИ
 // ========================================
 
+function formatTaskDueDate(value) {
+  if (!value) return "";
+
+  const match = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return "";
+
+  const date = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]),
+    12
+  );
+
+  return "Срок: " + date.toLocaleDateString("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  });
+}
+
 function renderTasks() {
   const el = $("taskList");
   el.innerHTML = "";
@@ -210,6 +231,14 @@ function renderTasks() {
       const s = document.createElement("span");
       s.className = "item-text";
       s.textContent = task.text;
+
+      const dueDateText = formatTaskDueDate(task.due_date);
+      if (dueDateText) {
+        const dateLabel = document.createElement("small");
+        dateLabel.className = "task-due-date";
+        dateLabel.textContent = dueDateText;
+        s.append(document.createElement("br"), dateLabel);
+      }
 
       const d = document.createElement("button");
       d.className = "delete";
@@ -361,7 +390,7 @@ $("taskForm").onsubmit = async e => {
 
   const { data, error } = await supabaseClient
     .from("tasks")
-    .insert({ text, done: false })
+    .insert({ text, done: false, due_date: null })
     .select()
     .single();
 
@@ -375,7 +404,8 @@ $("taskForm").onsubmit = async e => {
   tasks.push({
     id: data.id,
     text: data.text,
-    done: data.done
+    done: data.done,
+    due_date: data.due_date || null
   });
 
   $("taskInput").value = "";
@@ -531,10 +561,6 @@ if ("serviceWorker" in navigator && location.protocol !== "file:") {
 // ГОЛОСОВОЙ API JARVIS
 // ========================================
 
-// Совместимость со старой версией voice.js сохраняется.
-// Новые методы с суффиксом Confirmed возвращают результат только
-// после подтверждения операции со стороны Supabase.
-
 async function refreshAssistantData() {
   if (!currentUser) {
     throw new Error("Сначала войди в аккаунт JARVIS.");
@@ -542,7 +568,7 @@ async function refreshAssistantData() {
 
   const [taskResult, goalResult, eventResult] = await Promise.all([
     supabaseClient.from("tasks")
-      .select("id, text, done")
+      .select("id, text, done, due_date")
       .order("created_at", { ascending: true }),
 
     supabaseClient.from("goals")
@@ -560,7 +586,8 @@ async function refreshAssistantData() {
   tasks = (taskResult.data || []).map(item => ({
     id: item.id,
     text: item.text,
-    done: item.done
+    done: item.done,
+    due_date: item.due_date || null
   }));
 
   goals = (goalResult.data || []).map(item => ({
@@ -600,7 +627,8 @@ window.JARVIS_APP = {
   getTasks() {
     return tasks.map(task => ({
       text: task.text,
-      done: task.done
+      done: task.done,
+      due_date: task.due_date || null
     }));
   },
 
@@ -622,7 +650,7 @@ window.JARVIS_APP = {
     }
 
     supabaseClient.from("tasks")
-      .insert({ text, done: false })
+      .insert({ text, done: false, due_date: null })
       .select()
       .single()
       .then(({ data, error }) => {
@@ -634,7 +662,8 @@ window.JARVIS_APP = {
         tasks.push({
           id: data.id,
           text: data.text,
-          done: data.done
+          done: data.done,
+          due_date: data.due_date || null
         });
 
         renderTasks();
@@ -705,14 +734,52 @@ window.JARVIS_APP = {
     }
   },
 
-  async addTaskConfirmed(text) {
+  async addTaskConfirmed(text, dueDate = null) {
     text = String(text || "").trim();
+    dueDate = dueDate ? String(dueDate).trim() : null;
 
     if (!text || text.length > 120) {
       return {
         ok: false,
         message: "Название задачи должно содержать от 1 до 120 символов."
       };
+    }
+
+    if (dueDate) {
+      const dateMatch = dueDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+
+      if (!dateMatch) {
+        return {
+          ok: false,
+          message: "Не удалось сохранить срок: дата должна быть в формате ГГГГ-ММ-ДД."
+        };
+      }
+
+      const year = Number(dateMatch[1]);
+      const month = Number(dateMatch[2]);
+      const day = Number(dateMatch[3]);
+
+      const leap =
+        year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+
+      const monthDays = [
+        31,
+        leap ? 29 : 28,
+        31, 30, 31, 30, 31, 31, 30, 31, 30, 31
+      ];
+
+      if (
+        year < 1 ||
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > monthDays[month - 1]
+      ) {
+        return {
+          ok: false,
+          message: "Такой даты выполнения нет в календаре."
+        };
+      }
     }
 
     if (!currentUser) {
@@ -725,8 +792,8 @@ window.JARVIS_APP = {
     try {
       const { data, error } = await supabaseClient
         .from("tasks")
-        .insert({ text, done: false })
-        .select("id, text, done")
+        .insert({ text, done: false, due_date: dueDate })
+        .select("id, text, done, due_date")
         .single();
 
       if (error) throw error;
@@ -734,14 +801,17 @@ window.JARVIS_APP = {
       tasks.push({
         id: data.id,
         text: data.text,
-        done: data.done
+        done: data.done,
+        due_date: data.due_date || null
       });
 
       renderTasks();
 
       return {
         ok: true,
-        message: "Задача добавлена и сохранена.",
+        message: data.due_date
+          ? "Задача добавлена и сохранена со сроком."
+          : "Задача добавлена и сохранена.",
         data: { ...data }
       };
     } catch (error) {
