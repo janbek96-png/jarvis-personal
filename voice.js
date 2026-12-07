@@ -1,4 +1,3 @@
-
 (() => {
   const $ = id => document.getElementById(id);
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -57,473 +56,492 @@
     }
   }
 
+  function unlockVoice() {
+    if (!("speechSynthesis" in window)) return;
 
-function unlockVoice() {
-  if (!("speechSynthesis" in window)) return;
+    try {
+      speechSynthesis.cancel();
+      speechSynthesis.resume();
 
-  try {
-    speechSynthesis.cancel();
-    speechSynthesis.resume();
+      const unlock = new SpeechSynthesisUtterance(" ");
+      unlock.lang = "ru-RU";
+      unlock.volume = 0;
+      unlock.rate = 1;
 
-    const unlock = new SpeechSynthesisUtterance(" ");
-    unlock.lang = "ru-RU";
-    unlock.volume = 0;
-    unlock.rate = 1;
-
-    speechSynthesis.speak(unlock);
-  } catch (error) {
-    console.error("Не удалось активировать голос:", error);
+      speechSynthesis.speak(unlock);
+    } catch (error) {
+      console.error("Не удалось активировать голос:", error);
+    }
   }
-}
+
   function continueDialog() {
-  if (mode !== "dialog" || !dialogActive) return;
+    if (mode !== "dialog" || !dialogActive) return;
 
-  if (dialogResumeTimer) {
-  clearTimeout(dialogResumeTimer);
-}
-
-status("Готов слушать…");
-
-dialogResumeTimer = setTimeout(() => {
-    if (
-      mode === "dialog" &&
-      dialogActive &&
-      !listening &&
-      !busy &&
-      !rec
-    ) {
-      startListening();
+    if (dialogResumeTimer) {
+      clearTimeout(dialogResumeTimer);
     }
-  }, 1000);
-}
 
-function say(text) {
-  if (!$("speakToggle").checked || !("speechSynthesis" in window)) {
-    status("Ответ готов");
-    continueDialog();
-    return;
-  }
+    status("Готов слушать…");
 
-  try {
-    loadVoices();
-
-    speechSynthesis.cancel();
-    speechSynthesis.resume();
-
-    const utterance = new SpeechSynthesisUtterance(text);
-    utterance.lang = "ru-RU";
-
-    const russian = voices.filter(v =>
-      v.lang && v.lang.toLowerCase().startsWith("ru")
-    );
-
-    const selected = $("voiceSelect").value;
-
-    utterance.voice = selected === "auto"
-      ? (
-          russian.find(v =>
-            /female|woman|anna|alena|milena|katya|irina/i.test(v.name)
-          ) || russian[0] || null
-        )
-      : (voices[Number(selected)] || null);
-
-    utterance.rate = 0.96;
-    utterance.pitch = 1.05;
-
-    utterance.onstart = () => {
-      status("JARVIS отвечает…", "speak");
-    };
-
-    utterance.onend = () => {
-      continueDialog();
-      if (mode !== "dialog" || !dialogActive) {
-        status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+    dialogResumeTimer = setTimeout(() => {
+      if (
+        mode === "dialog" &&
+        dialogActive &&
+        !listening &&
+        !busy &&
+        !rec
+      ) {
+        startListening();
       }
-    };
+    }, 1000);
+  }
 
-    utterance.onerror = event => {
-      console.error("Ошибка озвучивания:", event.error);
-      status("Не удалось озвучить ответ");
+  function say(text) {
+    if (!$("speakToggle").checked || !("speechSynthesis" in window)) {
+      status("Ответ готов");
       continueDialog();
-    };
-
-    speechSynthesis.speak(utterance);
-
-  } catch (error) {
-    console.error("Ошибка голосового движка:", error);
-    status("Ошибка озвучивания");
-    continueDialog();
-  }
-}
-
- 
-async function handleTaskCommand(message) {
-  const text = message.trim();
-
-  const normalized = text
-    .toLowerCase()
-    .replace(/ё/g, "е")
-    .replace(/[–—−]/g, "-")
-    .replace(/\s*-\s*/g, "-")
-    .trim();
-
-  const app = window.JARVIS_APP;
-
-  if (!app) return "Приложение JARVIS ещё не готово.";
-
-  // Проверка календарной даты
-  function validDate(year, month, day) {
-    if (
-      year < 1000 ||
-      year > 9999 ||
-      month < 1 ||
-      month > 12 ||
-      day < 1 ||
-      day > 31
-    ) {
-      return null;
-    }
-
-    const date = new Date(Date.UTC(year, month - 1, day));
-
-    if (
-      date.getUTCFullYear() !== year ||
-      date.getUTCMonth() !== month - 1 ||
-      date.getUTCDate() !== day
-    ) {
-      return null;
-    }
-
-    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  }
-
-  // Распознавание даты
-  
-function parseEventDate(value) {
-  const source = value
-    .toLowerCase()
-    .replace(/ё/g, "е")
-    .replace(/[–—−]/g, "-")
-    .replace(/[,.]/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-
-  function validDate(year, month, day) {
-    if (
-      year < 1000 || year > 9999 ||
-      month < 1 || month > 12 ||
-      day < 1 || day > 31
-    ) {
-      return null;
-    }
-
-    const date = new Date(Date.UTC(year, month - 1, day));
-
-    if (
-      date.getUTCFullYear() !== year ||
-      date.getUTCMonth() !== month - 1 ||
-      date.getUTCDate() !== day
-    ) {
-      return null;
-    }
-
-    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-  }
-
-  let match;
-
-  // Формат ГГГГ-ММ-ДД
-  match = source.match(
-    /(?:^|\D)(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})(?!\d)/
-  );
-
-  if (match) {
-    return validDate(+match[1], +match[2], +match[3]);
-  }
-
-  // Форматы ДД ММ ГГГГ, ДД.ММ.ГГГГ, ДД-ММ-ГГГГ
-  match = source.match(
-    /(?:^|\D)(\d{1,2})\s*[./ -]\s*(\d{1,2})\s*[./ -]\s*(\d{4})(?!\d)/
-  );
-
-  if (match) {
-    return validDate(+match[3], +match[2], +match[1]);
-  }
-
-  // Числа, распознанные голосом с окончаниями
-  match = source.match(
-    /(?:две\s+тысячи\s+)?(\d{2,4})(?:-?(?:е|го|ый|ое|ого))?\s+(\d{1,2})(?:-?(?:е|го|ый|ое|ого))?\s+(\d{1,2})(?:-?(?:е|го|ый|ое|ого))?/
-  );
-
-  if (match) {
-    let year = +match[1];
-
-    if (source.includes("две тысячи") && year < 100) {
-      year += 2000;
-    }
-
-    return validDate(year, +match[2], +match[3]);
-  }
-
-  // Словесные числительные для дня, месяца и года
-  const numbers = {
-    "первое": 1, "первого": 1, "первый": 1,
-    "второе": 2, "второго": 2, "второй": 2,
-    "третье": 3, "третьего": 3, "третий": 3,
-    "четвертое": 4, "четвертого": 4, "четвертый": 4,
-    "пятое": 5, "пятого": 5, "пятый": 5,
-    "шестое": 6, "шестого": 6, "шестой": 6,
-    "седьмое": 7, "седьмого": 7, "седьмой": 7,
-    "восьмое": 8, "восьмого": 8, "восьмой": 8,
-    "девятое": 9, "девятого": 9, "девятый": 9,
-    "десятое": 10, "десятого": 10, "десятый": 10,
-    "одиннадцатое": 11, "одиннадцатого": 11,
-    "двенадцатое": 12, "двенадцатого": 12,
-    "тринадцатое": 13, "тринадцатого": 13,
-    "четырнадцатое": 14, "четырнадцатого": 14,
-    "пятнадцатое": 15, "пятнадцатого": 15,
-    "шестнадцатое": 16, "шестнадцатого": 16,
-    "семнадцатое": 17, "семнадцатого": 17,
-    "восемнадцатое": 18, "восемнадцатого": 18,
-    "девятнадцатое": 19, "девятнадцатого": 19,
-    "двадцатое": 20, "двадцатого": 20,
-    "двадцать": 20,
-    "двадцать первое": 21, "двадцать первое": 21,
-    "двадцать второе": 22, "двадцать третье": 23,
-    "двадцать четвертое": 24, "двадцать пятое": 25,
-    "двадцать шестое": 26, "двадцать седьмое": 27,
-    "двадцать восьмое": 28, "двадцать девятое": 29,
-    "тридцатое": 30, "тридцатого": 30,
-    "тридцать первое": 31
-  };
-
-  const months = {
-    "января": 1, "январь": 1,
-    "февраля": 2, "февраль": 2,
-    "марта": 3, "март": 3,
-    "апреля": 4, "апрель": 4,
-    "мая": 5, "май": 5,
-    "июня": 6, "июнь": 6,
-    "июля": 7, "июль": 7,
-    "августа": 8, "август": 8,
-    "сентября": 9, "сентябрь": 9,
-    "октября": 10, "октябрь": 10,
-    "ноября": 11, "ноябрь": 11,
-    "декабря": 12, "декабрь": 12
-  };
-
-  // Год: две тысячи двадцать шестое / двадцать шестого
-  const yearMatch = source.match(
-    /две\s+тысячи\s+(двадцать|тридцать)\s+(первое|первого|второе|второго|третье|третьего|четвертое|четвертого|пятое|пятого|шестое|шестого|седьмое|седьмого|восьмое|восьмого|девятое|девятого|десятое|десятого)/
-  );
-
-  if (yearMatch) {
-    const tens = yearMatch[1] === "двадцать" ? 20 : 30;
-    const yearUnit = numbers[yearMatch[2]];
-
-    const year = 2000 + tens + yearUnit;
-
-    const beforeYear = source.slice(0, yearMatch.index).trim();
-    const parts = beforeYear.split(/\s+/);
-
-    let day = null;
-    let month = null;
-
-    if (parts.length >= 2) {
-      day = numbers[parts[0]] || Number(parts[0]);
-      month = months[parts[1]] || numbers[parts[1]] || Number(parts[1]);
-    }
-
-    if (day && month) {
-      return validDate(year, month, day);
-    }
-  }
-
-  return null;
-}
-
-
-  // Добавление цели
-  const addGoalMatch = text.match(
-    /^(?:добавь|добавить|создай|запиши)\s+цель\s+(.+)$/i
-  );
-
-  if (addGoalMatch) {
-    const result = await app.addGoalConfirmed(addGoalMatch[1]);
-    return result.message;
-  }
-
-  // Распознавание намерения добавить событие
-  const eventIntent =
-  /^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(?:событие|встречу|встреча|мероприятие)(?=\s|$)/i.test(normalized);
-
-  if (eventIntent) {
-    const eventMatch = normalized.match(
-      /^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(?:событие|встречу|встреча|мероприятие)\s+(.+?)\s+на\s+(.+)$/i
-    );
-
-    if (!eventMatch) {
-      return "Я поняла, что ты хочешь добавить событие, но не нашла дату. Назови её, например: 07 12 2026.";
-    }
-
-    const eventText = eventMatch[1].trim();
-  const eventDate = parseEventDate(eventMatch[2]);
-
-    if (!eventDate) {
-      return "Я поняла, что это событие, но не смогла распознать дату. Попробуй сказать, например: 07 12 2026.";
-    }
-
-    const result = await app.addEventConfirmed(eventText, eventDate);
-    return result.message;
-  }
-
-  // Не превращаем нераспознанное событие в задачу
- if (/(?:^|\s)событи[еяюе](?:\s|$)/i.test(normalized)) {
-  return "Похоже, ты хочешь добавить событие. Укажи дату, например: 07 12 2026.";
-}
-
-  // Добавление обычной задачи
-  const addTaskMatch = text.match(
-    /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
-  );
-
-  if (addTaskMatch) {
-    const result = await app.addTaskConfirmed(addTaskMatch[1]);
-    return result.message;
-  }
-
-  // Показать задачи
-  if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(text)) {
-    const result = await app.getSnapshot();
-    if (!result.ok) return result.message;
-
-    const tasks = result.data.tasks;
-
-    if (!tasks.length) return "Пока задач нет.";
-
-    return "Твои задачи:\n" + tasks.map((task, i) =>
-      `${i + 1}. ${task.done ? "✓" : "○"} ${task.text}`
-    ).join("\n");
-  }
-
-  // Завершить задачу
-  const doneMatch = text.match(
-    /^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i
-  );
-
-  if (doneMatch) {
-    const result = await app.completeTaskConfirmed(doneMatch[1]);
-    return result.message;
-  }
-
-  // Показать цели
-  if (/^(?:покажи|список|мои)\s+(?:все\s+)?цели$/i.test(text)) {
-    const result = await app.getSnapshot();
-    if (!result.ok) return result.message;
-
-    const goals = result.data.goals;
-
-    if (!goals.length) return "Пока записанных целей нет.";
-
-    return "Твои цели:\n" + goals.map((goal, i) =>
-      `${i + 1}. ${goal.text}`
-    ).join("\n");
-  }
-
-  // Показать события
-  if (/^(?:покажи|список|мои)\s+(?:все\s+)?события$/i.test(text)) {
-    const result = await app.getSnapshot();
-    if (!result.ok) return result.message;
-
-    const events = result.data.events;
-
-    if (!events.length) return "Пока событий нет.";
-
-    return "Твои события:\n" + events.map((event, i) =>
-      `${i + 1}. ${event.date} — ${event.text}`
-    ).join("\n");
-  }
-
-  return null;
-}
-
- async function askJarvis(message) {
-  if (busy) {
-    show("JARVIS", "Я ещё обрабатываю предыдущий запрос. Дай мне немного времени.");
-    status("Обрабатываю предыдущий запрос");
-    return;
-  }
-
-  busy = true;
-  status("JARVIS думает…");
-
-  try {
-    const taskReply = await handleTaskCommand(message);
-
-    if (taskReply) {
-      show("JARVIS", taskReply);
-      say(taskReply);
       return;
     }
 
-    previousInteractionId = localStorage.getItem(
-      "jarvis_previous_interaction_id"
+    try {
+      loadVoices();
+
+      speechSynthesis.cancel();
+      speechSynthesis.resume();
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "ru-RU";
+
+      const russian = voices.filter(v =>
+        v.lang && v.lang.toLowerCase().startsWith("ru")
+      );
+
+      const selected = $("voiceSelect").value;
+
+      utterance.voice = selected === "auto"
+        ? (
+            russian.find(v =>
+              /female|woman|anna|alena|milena|katya|irina/i.test(v.name)
+            ) || russian[0] || null
+          )
+        : (voices[Number(selected)] || null);
+
+      utterance.rate = 0.96;
+      utterance.pitch = 1.05;
+
+      utterance.onstart = () => {
+        status("JARVIS отвечает…", "speak");
+      };
+
+      utterance.onend = () => {
+        continueDialog();
+        if (mode !== "dialog" || !dialogActive) {
+          status(mode === "dialog" ? "Твой ход" : "Готов к команде");
+        }
+      };
+
+      utterance.onerror = event => {
+        console.error("Ошибка озвучивания:", event.error);
+        status("Не удалось озвучить ответ");
+        continueDialog();
+      };
+
+      speechSynthesis.speak(utterance);
+
+    } catch (error) {
+      console.error("Ошибка голосового движка:", error);
+      status("Ошибка озвучивания");
+      continueDialog();
+    }
+  }
+
+  async function handleTaskCommand(message) {
+    const text = String(message || "").trim();
+
+    const normalized = text
+      .toLowerCase()
+      .replace(/ё/g, "е")
+      .replace(/[–—−]/g, "-")
+      .replace(/\s*[-–—]\s*/g, "-")
+      .replace(/^\s*(?:джарвис|jarvis)[,\s:.-]*/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    const app = window.JARVIS_APP;
+
+    if (!app) return "Приложение JARVIS ещё не готово.";
+
+    function validDate(year, month, day) {
+      if (
+        !Number.isInteger(year) ||
+        !Number.isInteger(month) ||
+        !Number.isInteger(day)
+      ) {
+        return null;
+      }
+
+      if (
+        year < 1000 ||
+        year > 9999 ||
+        month < 1 ||
+        month > 12 ||
+        day < 1 ||
+        day > 31
+      ) {
+        return null;
+      }
+
+      const date = new Date(Date.UTC(year, month - 1, day));
+
+      if (
+        date.getUTCFullYear() !== year ||
+        date.getUTCMonth() !== month - 1 ||
+        date.getUTCDate() !== day
+      ) {
+        return null;
+      }
+
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    }
+
+    function parseEventDate(value) {
+      const source = String(value || "")
+        .toLowerCase()
+        .replace(/ё/g, "е")
+        .replace(/[–—−]/g, "-")
+        .replace(/[,.]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!source) return null;
+
+      let match = source.match(
+        /(?:^|\D)(\d{4})\s*[-/. ]\s*(\d{1,2})\s*[-/. ]\s*(\d{1,2})(?!\d)/
+      );
+
+      if (match) {
+        return validDate(
+          Number(match[1]),
+          Number(match[2]),
+          Number(match[3])
+        );
+      }
+
+      // Числовые даты, в том числе результат iPhone: «11-е 12-е 2026-е».
+      match = source.match(
+        /(?:^|\D)(\d{1,2})\s*-?\s*(?:е|го|ый|ое|ого)?\s*[\s./-]+\s*(\d{1,2})\s*-?\s*(?:е|го|ый|ое|ого)?\s*[\s./-]+\s*(\d{4})(?:\s*-?\s*(?:е|го|ый|ое|ого))?(?!\d)/
+      );
+
+      if (match) {
+        return validDate(
+          Number(match[3]),
+          Number(match[2]),
+          Number(match[1])
+        );
+      }
+
+      const numberWords = {
+        "первое": 1, "первого": 1, "первый": 1, "один": 1, "одного": 1,
+        "второе": 2, "второго": 2, "второй": 2, "два": 2, "две": 2,
+        "третье": 3, "третьего": 3, "третий": 3, "три": 3,
+        "четвертое": 4, "четвертого": 4, "четвертый": 4, "четыре": 4,
+        "пятое": 5, "пятого": 5, "пятый": 5, "пять": 5,
+        "шестое": 6, "шестого": 6, "шестой": 6, "шесть": 6,
+        "седьмое": 7, "седьмого": 7, "седьмой": 7, "семь": 7,
+        "восьмое": 8, "восьмого": 8, "восьмой": 8, "восемь": 8,
+        "девятое": 9, "девятого": 9, "девятый": 9, "девять": 9,
+        "десятое": 10, "десятого": 10, "десятый": 10, "десять": 10,
+        "одиннадцатое": 11, "одиннадцатого": 11, "одиннадцатый": 11, "одиннадцать": 11,
+        "двенадцатое": 12, "двенадцатого": 12, "двенадцатый": 12, "двенадцать": 12,
+        "тринадцатое": 13, "тринадцатого": 13, "тринадцать": 13,
+        "четырнадцатое": 14, "четырнадцатого": 14, "четырнадцать": 14,
+        "пятнадцатое": 15, "пятнадцатого": 15, "пятнадцать": 15,
+        "шестнадцатое": 16, "шестнадцатого": 16, "шестнадцать": 16,
+        "семнадцатое": 17, "семнадцатого": 17, "семнадцать": 17,
+        "восемнадцатое": 18, "восемнадцатого": 18, "восемнадцать": 18,
+        "девятнадцатое": 19, "девятнадцатого": 19, "девятнадцать": 19,
+        "двадцатое": 20, "двадцатого": 20, "двадцать": 20,
+        "тридцатое": 30, "тридцатого": 30, "тридцать": 30,
+        "сороковое": 40, "сорок": 40
+      };
+
+      const months = {
+        "января": 1, "январь": 1, "январе": 1,
+        "февраля": 2, "февраль": 2, "феврале": 2,
+        "марта": 3, "март": 3, "марте": 3,
+        "апреля": 4, "апрель": 4, "апреле": 4,
+        "мая": 5, "май": 5,
+        "июня": 6, "июнь": 6, "июне": 6,
+        "июля": 7, "июль": 7, "июле": 7,
+        "августа": 8, "август": 8, "августе": 8,
+        "сентября": 9, "сентябрь": 9, "сентябре": 9,
+        "октября": 10, "октябрь": 10, "октябре": 10,
+        "ноября": 11, "ноябрь": 11, "ноябре": 11,
+        "декабря": 12, "декабрь": 12, "декабре": 12
+      };
+
+      // Формат «10 декабря 2026».
+      match = source.match(
+        /(?:^|\s)(\d{1,2})\s+([а-я]+)\s+(\d{4})(?:\s*(?:года|год|г\.?))?/
+      );
+
+      if (match && months[match[2]]) {
+        return validDate(
+          Number(match[3]),
+          months[match[2]],
+          Number(match[1])
+        );
+      }
+
+      // Год словами: «две тысячи двадцать шестое» / «двадцать шестого».
+      const yearMatch = source.match(
+        /две\s+тысячи\s+(двадцать|тридцать)\s+(перв\w*|втор\w*|треть\w*|четверт\w*|пят\w*|шест\w*|седьм\w*|восьм\w*|девят\w*|десят\w*)/
+      );
+
+      if (yearMatch) {
+        const tens = yearMatch[1] === "двадцать" ? 20 : 30;
+        const unitWord = yearMatch[2];
+
+        const unit = numberWords[unitWord] || ({
+          первое: 1, первого: 1,
+          второе: 2, второго: 2,
+          третье: 3, третьего: 3,
+          четвертое: 4, четвертого: 4,
+          пятое: 5, пятого: 5,
+          шестое: 6, шестого: 6,
+          седьмое: 7, седьмого: 7,
+          восьмое: 8, восьмого: 8,
+          девятое: 9, девятого: 9,
+          десятое: 10, десятого: 10
+        })[unitWord];
+
+        if (unit) {
+          const year = 2000 + tens + unit;
+          const beforeYear = source
+            .slice(0, yearMatch.index)
+            .trim()
+            .split(/\s+/)
+            .filter(Boolean);
+
+          if (beforeYear.length >= 2) {
+            const dayToken = beforeYear[beforeYear.length - 2];
+            const monthToken = beforeYear[beforeYear.length - 1];
+
+            const day = numberWords[dayToken] || Number(dayToken);
+            const month =
+              months[monthToken] ||
+              numberWords[monthToken] ||
+              Number(monthToken);
+
+            const parsed = validDate(year, month, day);
+            if (parsed) return parsed;
+          }
+        }
+      }
+
+      return null;
+    }
+
+    // Добавление цели.
+    const addGoalMatch = normalized.match(
+      /^(?:добавь|добавить|создай|запиши)\s+цель\s+(.+)$/i
     );
 
-    const response = await fetch(API_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({
-        message,
-        ...(previousInteractionId
-          ? { previousInteractionId }
-          : {})
-      })
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      throw new Error(
-        data.details ||
-        data.message ||
-        data.error ||
-        ("Ошибка сервера: " + response.status)
-      );
+    if (addGoalMatch) {
+      const result = await app.addGoalConfirmed(addGoalMatch[1]);
+      return result.message;
     }
 
-    if (!data.reply || typeof data.reply !== "string") {
-      throw new Error("Сервер вернул пустой ответ. Проверь Worker.");
+    // Распознавание команды добавления события или встречи.
+    const eventCommand = normalized.match(
+      /^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(событие|мероприятие|встречу|встреча)\b\s*(.*)$/i
+    );
+
+    if (eventCommand) {
+      const kind = eventCommand[1].toLowerCase();
+      let rest = eventCommand[2].trim();
+
+      if (kind === "встречу" || kind === "встреча") {
+        rest = "встреча " + rest;
+      }
+
+      const onIndex = rest.lastIndexOf(" на ");
+
+      let eventText = onIndex >= 0
+        ? rest.slice(0, onIndex).trim()
+        : "";
+
+      let dateText = onIndex >= 0
+        ? rest.slice(onIndex + 4).trim()
+        : rest.replace(/^на\s+/i, "").trim();
+
+      const eventDate = parseEventDate(dateText);
+
+      if (!eventDate) {
+        return "Я поняла, что ты хочешь добавить событие, но не смогла распознать дату. Скажи, например: «10 декабря 2026 года».";
+      }
+
+      if (
+        !eventText ||
+        eventText === "событие" ||
+        eventText === "мероприятие"
+      ) {
+        return `Дату поняла: ${eventDate}. Как назвать событие? Например: «встреча с друзьями».`;
+      }
+
+      const result = await app.addEventConfirmed(eventText, eventDate);
+      return result.message;
     }
 
-    if (data.interactionId) {
-      previousInteractionId = data.interactionId;
-
-      localStorage.setItem(
-        "jarvis_previous_interaction_id",
-        data.interactionId
-      );
+    // Не превращаем упоминание события в обычную задачу.
+    if (
+      /(?:^|\s)(?:событи[еяюе]|мероприятие|встреч[аеиу])(?:\s|$)/i.test(normalized)
+    ) {
+      return "Похоже, ты хочешь добавить событие. Назови его и укажи дату, например: «встреча с друзьями на 10 декабря 2026 года».";
     }
 
-    show("JARVIS", data.reply);
-    say(data.reply);
+    // Добавление обычной задачи.
+    const addTaskMatch = normalized.match(
+      /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
+    );
 
-  } catch (error) {
-    console.error("JARVIS API error:", error);
+    if (addTaskMatch) {
+      const result = await app.addTaskConfirmed(addTaskMatch[1]);
+      return result.message;
+    }
 
-    const errorText =
-      "Не удалось выполнить запрос. " +
-      (error.message || "Проверь соединение.");
+    // Показать задачи.
+    if (/^(?:покажи|список|мои)\s+(?:все\s+)?задачи$/i.test(normalized)) {
+      const result = await app.getSnapshot();
+      if (!result.ok) return result.message;
 
-    show("JARVIS", errorText);
-    say(errorText);
+      const tasks = result.data.tasks;
 
-  } finally {
-    busy = false;
+      if (!tasks.length) return "Пока задач нет.";
+
+      return "Твои задачи:\n" + tasks.map((task, i) =>
+        `${i + 1}. ${task.done ? "✓" : "○"} ${task.text}`
+      ).join("\n");
+    }
+
+    // Завершить задачу.
+    const doneMatch = normalized.match(
+      /^(?:выполнил|выполнена|заверши|отметь выполненной)\s+задачу\s+(.+)$/i
+    );
+
+    if (doneMatch) {
+      const result = await app.completeTaskConfirmed(doneMatch[1]);
+      return result.message;
+    }
+
+    // Показать цели.
+    if (/^(?:покажи|список|мои)\s+(?:все\s+)?цели$/i.test(normalized)) {
+      const result = await app.getSnapshot();
+      if (!result.ok) return result.message;
+
+      const goals = result.data.goals;
+
+      if (!goals.length) return "Пока записанных целей нет.";
+
+      return "Твои цели:\n" + goals.map((goal, i) =>
+        `${i + 1}. ${goal.text}`
+      ).join("\n");
+    }
+
+    // Показать события.
+    if (/^(?:покажи|список|мои)\s+(?:все\s+)?события$/i.test(normalized)) {
+      const result = await app.getSnapshot();
+      if (!result.ok) return result.message;
+
+      const events = result.data.events;
+
+      if (!events.length) return "Пока событий нет.";
+
+      return "Твои события:\n" + events.map((event, i) =>
+        `${i + 1}. ${event.date} — ${event.text}`
+      ).join("\n");
+    }
+
+    return null;
   }
-}
+
+  async function askJarvis(message) {
+    if (busy) {
+      show("JARVIS", "Я ещё обрабатываю предыдущий запрос. Дай мне немного времени.");
+      status("Обрабатываю предыдущий запрос");
+      return;
+    }
+
+    busy = true;
+    status("JARVIS думает…");
+
+    try {
+      const taskReply = await handleTaskCommand(message);
+
+      if (taskReply) {
+        show("JARVIS", taskReply);
+        say(taskReply);
+        return;
+      }
+
+      previousInteractionId = localStorage.getItem(
+        "jarvis_previous_interaction_id"
+      );
+
+      const response = await fetch(API_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          message,
+          ...(previousInteractionId
+            ? { previousInteractionId }
+            : {})
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(
+          data.details ||
+          data.message ||
+          data.error ||
+          ("Ошибка сервера: " + response.status)
+        );
+      }
+
+      if (!data.reply || typeof data.reply !== "string") {
+        throw new Error("Сервер вернул пустой ответ. Проверь Worker.");
+      }
+
+      if (data.interactionId) {
+        previousInteractionId = data.interactionId;
+
+        localStorage.setItem(
+          "jarvis_previous_interaction_id",
+          data.interactionId
+        );
+      }
+
+      show("JARVIS", data.reply);
+      say(data.reply);
+
+    } catch (error) {
+      console.error("JARVIS API error:", error);
+
+      const errorText =
+        "Не удалось выполнить запрос. " +
+        (error.message || "Проверь соединение.");
+
+      show("JARVIS", errorText);
+      say(errorText);
+
+    } finally {
+      busy = false;
+    }
+  }
 
   function startListening() {
     if (!SR) {
@@ -553,7 +571,7 @@ function parseEventDate(value) {
       recognition.lang = "ru-RU";
       recognition.interimResults = true;
       recognition.continuous = false;
-      recognition.maxAlternatives = 1;
+      recognition.maxAlternatives = 3;
 
       recognition.onstart = () => {
         listening = true;
@@ -592,35 +610,35 @@ function parseEventDate(value) {
         }
       };
 
-    recognition.onerror = event => {
-  listening = false;
+      recognition.onerror = event => {
+        listening = false;
 
-  if (rec === recognition) rec = null;
+        if (rec === recognition) rec = null;
 
-  if (event.error === "aborted") {
-    status(
-      mode === "dialog" && dialogActive
-        ? "Готов продолжить разговор"
-        : "Готов к команде"
-    );
-    return;
-  }
+        if (event.error === "aborted") {
+          status(
+            mode === "dialog" && dialogActive
+              ? "Готов продолжить разговор"
+              : "Готов к команде"
+          );
+          return;
+        }
 
-  const errors = {
-    "not-allowed": "Нет доступа к микрофону. Разреши его для сайта.",
-    "no-speech": "Я не услышал речь. Попробуй ещё раз.",
-    "network": "Ошибка сети при распознавании речи.",
-    "audio-capture": "Не удалось получить звук с микрофона.",
-    "service-not-allowed": "Сервис распознавания речи недоступен.",
-    "language-not-supported": "Распознавание русского языка недоступно."
-  };
+        const errors = {
+          "not-allowed": "Нет доступа к микрофону. Разреши его для сайта.",
+          "no-speech": "Я не услышал речь. Попробуй ещё раз.",
+          "network": "Ошибка сети при распознавании речи.",
+          "audio-capture": "Не удалось получить звук с микрофона.",
+          "service-not-allowed": "Сервис распознавания речи недоступен.",
+          "language-not-supported": "Распознавание русского языка недоступно."
+        };
 
-  const message = errors[event.error] ||
-    ("Не удалось распознать речь: " + event.error);
+        const message = errors[event.error] ||
+          ("Не удалось распознать речь: " + event.error);
 
-  show("JARVIS", message);
-  status("Ошибка распознавания");
-};
+        show("JARVIS", message);
+        status("Ошибка распознавания");
+      };
 
       recognition.onend = () => {
         listening = false;
@@ -651,35 +669,36 @@ function parseEventDate(value) {
     }
   }
 
- $("micButton").onclick = () => {
-  if (listening && rec) {
-    dialogActive = false;
-    rec.stop();
-    status("Диалог остановлен");
-  } else {
-    dialogActive = mode === "dialog";
-    unlockVoice();
-    startListening();
-  }
-};
-document.querySelectorAll(".voice-mode").forEach(button => {
-  button.onclick = () => {
-    mode = button.dataset.mode;
-    dialogActive = false;
-
+  $("micButton").onclick = () => {
     if (listening && rec) {
+      dialogActive = false;
       rec.stop();
+      status("Диалог остановлен");
+    } else {
+      dialogActive = mode === "dialog";
+      unlockVoice();
+      startListening();
     }
-
-    document.querySelectorAll(".voice-mode").forEach(item => {
-      item.classList.toggle("active", item === button);
-    });
-
-    $("voiceHint").textContent = mode === "dialog"
-      ? "Режим диалога: говорим по очереди. Нажми микрофон для начала разговора."
-      : "Режим команд: нажми микрофон, произнеси команду и дождись ответа.";
   };
-});
+
+  document.querySelectorAll(".voice-mode").forEach(button => {
+    button.onclick = () => {
+      mode = button.dataset.mode;
+      dialogActive = false;
+
+      if (listening && rec) {
+        rec.stop();
+      }
+
+      document.querySelectorAll(".voice-mode").forEach(item => {
+        item.classList.toggle("active", item === button);
+      });
+
+      $("voiceHint").textContent = mode === "dialog"
+        ? "Режим диалога: говорим по очереди. Нажми микрофон для начала разговора."
+        : "Режим команд: нажми микрофон, произнеси команду и дождись ответа.";
+    };
+  });
 
   $("sendTextButton").onclick = () => {
     const input = $("voiceTextInput");
@@ -709,4 +728,3 @@ document.querySelectorAll(".voice-mode").forEach(button => {
       "Голосовой ввод зависит от поддержки браузера. Можно начать с текстового поля.";
   }
 })();
-
