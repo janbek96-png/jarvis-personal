@@ -156,11 +156,106 @@ function say(text) {
   }
 }
 
- async function handleTaskCommand(message) {
+ 
+async function handleTaskCommand(message) {
   const text = message.trim();
+
+  const normalized = text
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[–—−]/g, "-")
+    .replace(/\s*-\s*/g, "-")
+    .trim();
+
   const app = window.JARVIS_APP;
 
   if (!app) return "Приложение JARVIS ещё не готово.";
+
+  // Проверка календарной даты
+  function validDate(year, month, day) {
+    if (
+      year < 1000 ||
+      year > 9999 ||
+      month < 1 ||
+      month > 12 ||
+      day < 1 ||
+      day > 31
+    ) {
+      return null;
+    }
+
+    const date = new Date(Date.UTC(year, month - 1, day));
+
+    if (
+      date.getUTCFullYear() !== year ||
+      date.getUTCMonth() !== month - 1 ||
+      date.getUTCDate() !== day
+    ) {
+      return null;
+    }
+
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+
+  // Распознавание даты
+  function parseEventDate(value) {
+    const source = value
+      .toLowerCase()
+      .replace(/ё/g, "е")
+      .replace(/[–—−]/g, "-")
+      .trim();
+
+    let match;
+
+    // ГГГГ-ММ-ДД
+    match = source.match(
+      /(?:^|\D)(\d{4})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})(?!\d)/
+    );
+
+    if (match) {
+      return validDate(
+        Number(match[1]),
+        Number(match[2]),
+        Number(match[3])
+      );
+    }
+
+    // ДД.ММ.ГГГГ, ДД-ММ-ГГГГ, ДД ММ ГГГГ
+    match = source.match(
+      /(?:^|\D)(\d{1,2})\s*[./ -]\s*(\d{1,2})\s*[./ -]\s*(\d{4})(?!\d)/
+    );
+
+    if (match) {
+      return validDate(
+        Number(match[3]),
+        Number(match[2]),
+        Number(match[1])
+      );
+    }
+
+    // Голосовой вариант:
+    // две тысячи 26-е 12-е 07-е
+    // 2026-е 12-е 07-е
+    match = source.match(
+      /(?:две\s+тысячи\s+)?(\d{2,4})(?:\s*[-]?\s*(?:е|го|ый|ое))?\s*[-,\s]+(\d{1,2})(?:\s*[-]?\s*(?:е|го|ый|ое))?\s*[-,\s]+(\d{1,2})(?:\s*[-]?\s*(?:е|го|ый|ое))?/
+    );
+
+    if (match) {
+      let year = Number(match[1]);
+
+      if (source.includes("две тысячи") && year < 100) {
+        year += 2000;
+      }
+
+      return validDate(
+        year,
+        Number(match[2]),
+        Number(match[3])
+      );
+    }
+
+    return null;
+  }
 
   // Добавление цели
   const addGoalMatch = text.match(
@@ -172,20 +267,37 @@ function say(text) {
     return result.message;
   }
 
-  // Добавление события
-  const addEventMatch = text.match(
-    /^(?:добавь|добавить|создай|запиши)\s+событие\s+(.+?)\s+на\s+(\d{4}-\d{2}-\d{2})$/i
-  );
+  // Распознавание намерения добавить событие
+  const eventIntent =
+  /^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(?:событие|встречу|встреча|мероприятие)(?=\s|$)/i.test(normalized);
 
-  if (addEventMatch) {
-    const result = await app.addEventConfirmed(
-      addEventMatch[1],
-      addEventMatch[2]
+  if (eventIntent) {
+    const eventMatch = normalized.match(
+      /^(?:(?:добавь|добавить|создай|запиши|запланируй)\s+)?(?:событие|встречу|встреча|мероприятие)\s+(.+?)\s+на\s+(.+)$/i
     );
+
+    if (!eventMatch) {
+      return "Я поняла, что ты хочешь добавить событие, но не нашла дату. Назови её, например: 07 12 2026.";
+    }
+
+    const eventText = eventMatch[1].trim();
+  const eventDate = parseEventDate(eventMatch[2]);
+
+    if (!eventDate) {
+      return "Я поняла, что это событие, но не смогла распознать дату. Попробуй сказать, например: 07 12 2026.";
+    }
+
+    const result = await app.addEventConfirmed(eventText, eventDate);
     return result.message;
   }
 
-  // Добавление задачи
+  // Не превращаем нераспознанное событие в задачу
+ if (/(?:^|\s)событи[еяюе](?:\s|$)/i.test(normalized)) {
+  return "Похоже, ты хочешь добавить событие. Укажи дату, например: 07 12 2026.";
+}
+  }
+
+  // Добавление обычной задачи
   const addTaskMatch = text.match(
     /^(?:добавь|добавить|создай)\s+(?:задачу\s+)?(.+)$/i
   );
@@ -201,6 +313,7 @@ function say(text) {
     if (!result.ok) return result.message;
 
     const tasks = result.data.tasks;
+
     if (!tasks.length) return "Пока задач нет.";
 
     return "Твои задачи:\n" + tasks.map((task, i) =>
@@ -224,6 +337,7 @@ function say(text) {
     if (!result.ok) return result.message;
 
     const goals = result.data.goals;
+
     if (!goals.length) return "Пока записанных целей нет.";
 
     return "Твои цели:\n" + goals.map((goal, i) =>
@@ -237,6 +351,7 @@ function say(text) {
     if (!result.ok) return result.message;
 
     const events = result.data.events;
+
     if (!events.length) return "Пока событий нет.";
 
     return "Твои события:\n" + events.map((event, i) =>
@@ -246,6 +361,7 @@ function say(text) {
 
   return null;
 }
+
  async function askJarvis(message) {
   if (busy) {
     show("JARVIS", "Я ещё обрабатываю предыдущий запрос. Дай мне немного времени.");
